@@ -1,6 +1,7 @@
 version: 2
 updates:
-  # Production + dev dependencies (package.json / package-lock.json)
+  # Production + dev dependencies (package.json / yarn.lock; Dependabot
+  # handles Yarn projects under the npm ecosystem)
   - package-ecosystem: "npm"
     directory: "/"
     schedule:

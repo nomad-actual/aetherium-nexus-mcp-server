@@ -78,7 +78,7 @@ See `docs/api.md` for full API documentation with input parameters and example J
 ### Installation
 
 ```bash
-npm install
+yarn install
 cp .env.example .env
 ```
 
@@ -87,13 +87,13 @@ cp .env.example .env
 **Development:**
 
 ```bash
-npm run start:dev
+yarn start:dev
 ```
 
 **Production:**
 
 ```bash
-npm start
+yarn start
 ```
 
 The server starts on the port/host defined in `.env` (default `localhost:3000`).
@@ -139,7 +139,7 @@ All configuration comes from environment variables. Copy `.env.example` to `.env
 ### Type checking
 
 ```bash
-npx tsc --noEmit
+yarn typecheck
 ```
 
 ## Testing
@@ -147,14 +147,14 @@ npx tsc --noEmit
 Unit tests use [AVA](https://github.com/avajs/ava) and run natively via Node's type stripping — no build step.
 
 ```bash
-npm test
+yarn test
 ```
 
 ## CI/CD
 
 Two GitHub Actions workflows:
 
-- **`.github/workflows/ci.yml`** — runs the unit tests (`npm test`) on PRs and pushes to `main`.
+- **`.github/workflows/ci.yml`** — runs the unit tests (`yarn test`) on PRs and pushes to `main`.
 - **`.github/workflows/release.yml`** — creates the release and publishes the Docker image, triggered only when a PR is merged into `main`. The version bump comes from the branch name (`major/` → major, `fix/`/`hotfix/` → patch, anything else → minor). A `vX.Y.Z` tag and GitHub release are created, and the image is pushed to GHCR as `vX.Y.Z` and `latest`.
 
 The release version is baked into the image (`MCP_SERVER_VERSION`) and reported by the server. See `docs/AGENTS.md` for details.
