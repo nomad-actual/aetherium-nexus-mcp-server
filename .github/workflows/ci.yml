@@ -16,13 +16,16 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 26
-          cache: npm
+          cache: yarn
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Install dependencies
-        run: npm ci
+        run: yarn install --immutable
 
       - name: Run type checking
-        run: npx tsc --noEmit
+        run: yarn typecheck
 
       - name: Run unit tests
-        run: npm test
+        run: yarn test

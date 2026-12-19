@@ -72,12 +72,12 @@ Registered in `src/server/mcp.server.ts`:
 ### Development
 
 ```bash
-npm install
+yarn install
 cp .env.example .env
-npm run start:dev
+yarn start:dev
 ```
 
-- `start:dev` loads `.env` via `node --env-file=.env`; `npm start` does not (for containers where env comes from the runtime).
+- `start:dev` loads `.env` via `node --env-file=.env`; `yarn start` does not (for containers where env comes from the runtime).
 - The server listens on the port/host from `.env` (defaults: `localhost:3000`).
 
 ### Production / Docker
@@ -86,7 +86,7 @@ npm run start:dev
 docker compose up --build
 ```
 
-The Dockerfile uses `node:26-alpine3.24`, installs production deps only (`npm ci --omit=dev`), and runs `npm start`. `docker-compose.yml` mounts `.env` and maps port 3030 → 3000. The release version is baked in via the `VERSION` build arg (`MCP_SERVER_VERSION`).
+The Dockerfile uses `node:26-alpine3.25`, installs production deps only (`yarn workspaces focus --production`), `and runs `node --experimental-strip-types src/app.ts`. `docker-compose.yml` mounts `.env` and maps port 3030 → 3000. The release version is baked in via the `VERSION` build arg (`MCP_SERVER_VERSION`).
 
 ## Configuration
 
@@ -105,7 +105,7 @@ The Dockerfile uses `node:26-alpine3.24`, installs production deps only (`npm ci
 
 ## Testing
 
-Unit tests use [AVA](https://github.com/avajs/ava) (`npm test`), configured in the `ava` key of `package.json` (`extensions: ["ts"]`, `files: ["**/*.test.ts"]`). Tests run natively via Node 26 type stripping — no loader or build step.
+Unit tests use [AVA](https://github.com/avajs/ava) (`yarn test`), configured in the `ava` key of `package.json` (`extensions: ["ts"]`, `files: ["**/*.test.ts"]`). Tests run natively via Node 26 type stripping — no loader or build step.
 
 **Convention: unit tests live in a `test/` subfolder inside the directory they test.** E.g. tests for `src/utils/webscraper/normalizeWhitespace.ts` go in `src/utils/webscraper/test/normalizeWhitespace.test.ts`. Test files are named `*.test.ts` and import the code under test with an explicit `.ts` extension.
 
@@ -115,13 +115,13 @@ Verify changes like this:
 
 ```bash
 # 1. Typecheck (the project's "build" step)
-npx tsc --noEmit
+yarn typecheck
 
 # 2. Run unit tests
-npm test
+yarn test
 
 # 3. Start the server
-npm run start:dev
+yarn start:dev
 
 # 4. Smoke-test the MCP endpoint (new terminal)
 curl -s -X POST http://localhost:3000/mcp \
@@ -173,7 +173,7 @@ A healthy server responds with an SSE `message` event containing `serverInfo: { 
 - **`CallToolResult` is NOT exported from `src/types.ts`** — it's only imported locally there for the `ToolsDef` type. Always import `CallToolResult` directly from `@modelcontextprotocol/sdk/types.d.ts`. This is a recurring gotcha that causes `TS2459` errors.
 - **`getConfig()` returns a cached singleton** — the config object is memoized on first call (`src/utils/config.ts:27`). Never mutate the returned object. If you need a modified copy (e.g., overriding `limitResults`), spread it into a new object first.
 - **Always check `signal.throwIfAborted()`** early in your handler. The MCP server wraps each tool call with `AbortSignal.timeout(config.mcpServer.toolCallRequestTimeout)` (default 30s). Long-running work should also pass the signal along to downstream calls when possible.
-- **No build step** — the project runs `.ts` files natively via `node --experimental-strip-types`. TypeScript is checked with `npx tsc --noEmit`, not compiled.
+- **No build step** — the project runs `.ts` files natively via `node --experimental-strip-types`. TypeScript is checked with `yarn typecheck`, not compiled.
 - **jsdom v30 ignores a custom `fetch` in `resources`** — `createResourceSettings` only reads `userAgent`, `dispatcher`, and `interceptors`. A timeout wired to a custom fetch silently does nothing; timeouts belong on the shared undici dispatcher (`src/utils/webscraper/dispatcher.ts`). Passing a `resources` object also turns on subresource (CSS/image) loading through that dispatcher.
 
 ## Code Style
@@ -223,7 +223,7 @@ Before writing a fix, write the failing reproduction first — a failing unit te
 
 ## CI/CD
 
-Two workflows: `.github/workflows/ci.yml` runs `npm test` on PRs and pushes to `main`. `.github/workflows/release.yml` creates the semantic release and publishes the Docker image in one run:
+Two workflows: `.github/workflows/ci.yml` runs `yarn test` on PRs and pushes to `main`. `.github/workflows/release.yml` creates the semantic release and publishes the Docker image in one run:
 
 - **trigger**: PR merged into `main` only (the push event is intentionally not used — a push-based guard cannot reliably dedupe squash/rebase merges)
 - **version source**: git tags (`vX.Y.Z`) — do not edit `package.json`'s `version` for releases; it is not kept in sync
