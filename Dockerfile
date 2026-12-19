@@ -1,4 +1,4 @@
-FROM node:26-alpine3
+FROM node:26-alpine3.25
 ENV NODE_ENV=production
 
 ARG VERSION=dev
