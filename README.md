@@ -18,6 +18,7 @@ src/
 ├── app.ts                      # Express entry point, mounts MCP transport on POST /mcp
 ├── types.ts                    # Shared TypeScript types
 ├── server/
+│   ├── guards.ts               # Host-header / auth guards for /mcp
 │   └── mcp.server.ts           # Builds MCP server and registers all tools
 ├── tools/                      # One file per MCP tool
 │   ├── weather.ts              # Current weather + 7-day forecast
@@ -31,6 +32,9 @@ src/
     ├── formatter.ts            # Locale-aware date/number formatting
     ├── location.ts             # City lookup helpers
     ├── location-db/            # Bundled location database
+    ├── ntp.ts                  # Minimal NTP client
+    ├── crashGuard.ts           # Process-level crash guard
+    ├── url.ts                  # URL helpers
     ├── promises.ts             # Promise utility helpers
     └── webscraper/             # Web scraping orchestrator
         ├── webscraper.ts       # Orchestrator (routes to the right scraper)
@@ -70,7 +74,8 @@ See `docs/api.md` for full API documentation with input parameters and example J
 
 ### Prerequisites
 
-- **Node.js 26** (native TypeScript via type stripping)
+- **Node.js 26** (native TypeScript via type stripping; `engines` requires `>=26`)
+- **Yarn 4.19.0** via Corepack (pinned in `packageManager` in `package.json`)
 - **.env file** (copy from `.env.example`)
 - **SearXNG instance** (for web search, optional)
 - **CRW instance** (Firecrawl-compatible scraper, optional — falls back to local HTML scraping when `SCRAPER_CRW_HOST` is unset)
@@ -78,6 +83,7 @@ See `docs/api.md` for full API documentation with input parameters and example J
 ### Installation
 
 ```bash
+corepack enable
 yarn install
 cp .env.example .env
 ```
@@ -103,6 +109,8 @@ The server starts on the port/host defined in `.env` (default `localhost:3000`).
 ```bash
 docker compose up --build
 ```
+
+The image uses `node:26-alpine3.25` and installs production dependencies only with Yarn 4 (`yarn workspaces focus --production`). It maps host port 3030 to container port 3000.
 
 ## Configuration
 
@@ -154,7 +162,7 @@ yarn test
 
 Two GitHub Actions workflows:
 
-- **`.github/workflows/ci.yml`** — runs the unit tests (`yarn test`) on PRs and pushes to `main`.
+- **`.github/workflows/ci.yml`** — enables Corepack, runs `yarn install --immutable`, `yarn typecheck`, and `yarn test` on PRs and pushes to `main`.
 - **`.github/workflows/release.yml`** — creates the release and publishes the Docker image, triggered only when a PR is merged into `main`. The version bump comes from the branch name (`major/` → major, `fix/`/`hotfix/` → patch, anything else → minor). A `vX.Y.Z` tag and GitHub release are created, and the image is pushed to GHCR as `vX.Y.Z` and `latest`.
 
 The release version is baked into the image (`MCP_SERVER_VERSION`) and reported by the server. See `docs/AGENTS.md` for details.
