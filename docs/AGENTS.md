@@ -253,4 +253,4 @@ Two workflows: `.github/workflows/ci.yml` runs `corepack enable`, `yarn install 
 
 - **Colons are INVALID in git branch names** — use slashes for branches (`fix/scraper-timeout`, `feat/weather-alerts`).
 - Prefix the **branch** with `major/`, `fix/`, or `hotfix/` to control the version bump; everything else bumps minor.
-- Always start from the latest `main` for each new branch: `git pull origin main` then `git checkout -b <branch>`. Never branch off an old local `main` — stale baselines cause merge conflicts and duplicate fixes.
+- A new branch must be based on `main` after pulling it, unless otherwise specified: run `git pull origin main` first, then `git checkout -b <branch>` from the updated `main`. Never branch off an old local `main` — stale baselines cause merge conflicts and duplicate fixes.
