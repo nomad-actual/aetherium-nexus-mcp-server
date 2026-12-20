@@ -11,6 +11,7 @@ src/
 ├── app.ts                # Express entry point, mounts MCP transport on POST /mcp
 ├── types.ts              # Shared TypeScript types (config, weather, scraper, tools)
 ├── server/
+│   ├── guards.ts         # Host-header / auth guards for /mcp
 │   └── mcp.server.ts     # Builds the MCP server instance and registers all tools
 ├── tools/                # MCP tool implementations (one file per tool)
 │   ├── weather.ts        # fetch-current-weather, fetch-weather-forecast
@@ -65,13 +66,15 @@ Registered in `src/server/mcp.server.ts`:
 
 ### Prerequisites
 
-- **Node.js 24+** (required for `--experimental-strip-types`)
+- **Node.js 26** (required; `engines` in `package.json` requires `>=26`)
+- **Yarn 4.19.0** via Corepack (pinned in `packageManager` in `package.json`)
 - **.env file** (copy from `.env.example` and fill in values)
 - **SearXNG instance** (for the `web-search` tool, set `SEARCH_HOST`)
 
 ### Development
 
 ```bash
+corepack enable
 yarn install
 cp .env.example .env
 yarn start:dev
@@ -86,7 +89,14 @@ yarn start:dev
 docker compose up --build
 ```
 
-The Dockerfile uses `node:26-alpine3.25`, installs production deps only (`yarn workspaces focus --production`), `and runs `node --experimental-strip-types src/app.ts`. `docker-compose.yml` mounts `.env` and maps port 3030 → 3000. The release version is baked in via the `VERSION` build arg (`MCP_SERVER_VERSION`).
+The Dockerfile uses `node:26-alpine3.25` and installs production deps only (`yarn workspaces focus --production`), then runs `node --experimental-strip-types src/app.ts` directly. Node 26 Alpine ships npm but no Corepack, so the build installs `corepack@0.37.0` first to get the pinned Yarn 4. `docker-compose.yml` mounts `.env` and maps port 3030 → 3000. The release version is baked in via the `VERSION` build arg (`MCP_SERVER_VERSION`).
+
+### Package manager
+
+- **Yarn 4.19.0 only** — pinned via `packageManager` in `package.json`. Do not use npm or `package-lock.json`; the lockfile is `yarn.lock`.
+- Run `corepack enable` once, then use `yarn install --immutable` in CI and `yarn install` locally.
+- `.yarnrc.yml` sets `nodeLinker: node-modules`, `enableScripts: false`, and `npmMinimalAgeGate: 1`.
+- Dependency overrides live in `resolutions` (Yarn), not `overrides` (npm).
 
 ## Configuration
 
@@ -174,7 +184,7 @@ A healthy server responds with an SSE `message` event containing `serverInfo: { 
 - **`getConfig()` returns a cached singleton** — the config object is memoized on first call (`src/utils/config.ts:27`). Never mutate the returned object. If you need a modified copy (e.g., overriding `limitResults`), spread it into a new object first.
 - **Always check `signal.throwIfAborted()`** early in your handler. The MCP server wraps each tool call with `AbortSignal.timeout(config.mcpServer.toolCallRequestTimeout)` (default 30s). Long-running work should also pass the signal along to downstream calls when possible.
 - **No build step** — the project runs `.ts` files natively via `node --experimental-strip-types`. TypeScript is checked with `yarn typecheck`, not compiled.
-- **jsdom v30 ignores a custom `fetch` in `resources`** — `createResourceSettings` only reads `userAgent`, `dispatcher`, and `interceptors`. A timeout wired to a custom fetch silently does nothing; timeouts belong on the shared undici dispatcher (`src/utils/webscraper/dispatcher.ts`). Passing a `resources` object also turns on subresource (CSS/image) loading through that dispatcher.
+- **jsdom ignores a custom `fetch` in `resources`** — `createResourceSettings` only reads `userAgent`, `dispatcher`, and `interceptors`. A timeout wired to a custom fetch silently does nothing; timeouts belong on the shared undici dispatcher (`src/utils/webscraper/dispatcher.ts`). Passing a `resources` object also turns on subresource (CSS/image) loading through that dispatcher.
 
 ## Code Style
 
@@ -223,7 +233,7 @@ Before writing a fix, write the failing reproduction first — a failing unit te
 
 ## CI/CD
 
-Two workflows: `.github/workflows/ci.yml` runs `yarn test` on PRs and pushes to `main`. `.github/workflows/release.yml` creates the semantic release and publishes the Docker image in one run:
+Two workflows: `.github/workflows/ci.yml` runs `corepack enable`, `yarn install --immutable`, `yarn typecheck`, and `yarn test` on PRs and pushes to `main`. It deliberately omits `setup-node`'s `cache: yarn` — that needs a `yarn` binary, and Node 26 ships no Corepack. Dependabot still uses the `npm` ecosystem, which handles `yarn.lock`. `.github/workflows/release.yml` creates the semantic release and publishes the Docker image in one run:
 
 - **trigger**: PR merged into `main` only (the push event is intentionally not used — a push-based guard cannot reliably dedupe squash/rebase merges)
 - **version source**: git tags (`vX.Y.Z`) — do not edit `package.json`'s `version` for releases; it is not kept in sync
