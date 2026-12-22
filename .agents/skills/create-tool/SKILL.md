@@ -1,4 +1,9 @@
-# Skill: create-tool
+---
+name: create-tool
+description: Creates a new MCP tool with boilerplate code, registration, and documentation. Use when asked to create, add, or generate an MCP tool.
+---
+
+# create-tool
 
 Create a new MCP tool with boilerplate code, registration, and documentation.
 
@@ -83,14 +88,15 @@ Handler naming convention:
 Update `src/server/mcp.server.ts`:
 
 1. Add the import: `import { build<ToolName>Tool } from '../tools/<toolName>.ts'`
-2. Add to the `toolsDef` array: `build<ToolName>Tool(),`
+2. Add to the `toolsDef` array: `build<ToolName>Tool(),` (append to the end)
 
-Import order: alphabetically by tool name within the import statement.
-Array order: append to the end of `toolsDef`.
+### 4. Add config (only if the tool needs it)
 
-### 4. Update docs/api.md
+If the tool needs settings beyond the existing config, add env var parsing to `src/utils/config.ts` and extend `AetheriumConfig` in `src/types.ts`. Never mutate the object returned by `getConfig()` — it is a cached singleton; spread it into a new object if a modified copy is needed.
 
-Append a new tool section to `docs/api.md` in the Tools section, before the "Disabled Tools" section:
+### 5. Update docs/api.md
+
+Append a new tool section to `docs/api.md` in the Tools section, after the last existing tool and before `## Configuration`:
 
 ```markdown
 ### `<toolName>`
@@ -141,13 +147,12 @@ For the Type column:
 - `z.optional(...)` → mark as "No" in Required column
 - `z.coerce.boolean()` → `boolean`
 
-### 5. Update openapi.json
+### 6. Update openapi.json
 
 Add to `openapi.json`:
 
-1. Add the tool name to the `params.name.enum` array in the request body schema
-2. Add a new `example` in the `examples` object for this tool
-3. Add a new schema in `components.schemas` named `<ToolName>Input` with the input parameters
+1. Add a new `example` in the request body `examples` object, keyed by the tool name (e.g. `"fetch-current-weather"`), following the existing per-tool examples
+2. Add a new schema in `components.schemas` named `<ToolName>Input` (PascalCase, e.g. `FetchCurrentWeatherInput`) with the input parameters
 
 For the example:
 ```json
@@ -183,12 +188,13 @@ Type mapping:
 - `z.boolean()` → `"boolean"`
 - `z.array(z.string())` → `"array"` with `items`
 
-### 6. Verify
+### 7. Verify
 
 After all files are written:
-1. Run `npx tsc --noEmit` to check for type errors
-2. If errors exist, fix them (common issues: missing imports, incorrect types)
-3. Report success to the user with the tool name and file locations
+1. Run `yarn typecheck` to check for type errors
+2. Run `yarn test` to make sure nothing regressed
+3. If errors exist, fix them (common issues: missing imports, incorrect types)
+4. Report success to the user with the tool name and file locations
 
 ## Important rules
 
@@ -198,6 +204,8 @@ After all files are written:
 - **Always register the tool** — don't leave it unregistered in `mcp.server.ts`
 - **Update both docs files** — `docs/api.md` and `openapi.json` must both reflect the new tool
 - **Follow naming conventions** — kebab-case for tool name, PascalCase for the `buildXxxTool()` export, camelCase for handler function
+- **Type handler args explicitly** — prefer a typed args object (e.g. `{ location: string | undefined }`, as in `weather.ts`) over `any`
+- **Respect the abort signal** — call `signal.throwIfAborted()` early in the handler and pass the signal to downstream calls when possible; the server already wraps each call in `AbortSignal.timeout(...)`
 - **Respect existing patterns** — match the style of existing tool files (imports, structure, error handling)
 - **Check for conflicts** — if a tool with the same name already exists, ask before overwriting
 
@@ -233,6 +241,4 @@ inputSchema: {
 }
 ```
 
-Base directory for this skill: file:///home/dlr/projects/aetherium-nexus-mcp-server/.opencode/skills/create-tool
-Relative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.
-Note: file list is sampled.
+Relative paths in this skill (e.g., scripts/, reference/) are relative to this skill's directory.

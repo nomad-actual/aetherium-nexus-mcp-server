@@ -30,7 +30,7 @@ Check for these frameworks and scan accordingly:
 
 ### 2. For MCP tools (MCP SDK pattern)
 
-Extract from `ToolsDef` objects:
+Extract from `ToolsDef` objects (note: one tool file may export several builders — e.g. `weather.ts` exports both the current-weather and forecast tools):
 
 ```ts
 // From src/server/mcp.server.ts — find all buildXxxTool() calls
@@ -48,7 +48,7 @@ For each parameter in the Zod schema, extract:
 - **type**: Zod type (`z.string()`, `z.number()`, `z.boolean()`, `z.enum()`, `z.array()`, `z.object()`, etc.)
 - **required**: whether the Zod schema is `.optional()` or `.nullable()`
 - **description**: from `.describe("...")` calls
-- **examples**: from `.example(...)` or `.default(...)` calls
+- **examples**: from `.meta({ examples: [...] })` or `.default(...)` calls (Zod v4)
 
 Map Zod types to JSON Schema:
 
@@ -106,6 +106,8 @@ Create **both** outputs:
 
 ```json
 {
+  "jsonrpc": "2.0",
+  "id": 1,
   "method": "tools/call",
   "params": {
     "name": "tool-name",
@@ -156,6 +158,12 @@ Since MCP isn't a standard REST API, generate an OpenAPI spec that describes the
 - **`docs/api.md`** — Always write/update this (create `docs/` dir if needed)
 - **`openapi.json`** — Write at project root if it doesn't exist, update if it does
 - **Do NOT modify any source code files**
+
+### 6. Verify
+
+- `openapi.json` parses as valid JSON
+- Every `buildXxxTool()` in `src/server/mcp.server.ts` has a matching section in `docs/api.md` and a `<ToolName>Input` schema in `openapi.json`
+- Documented parameter names/types match the Zod schemas in the tool files
 
 ## Important rules
 
