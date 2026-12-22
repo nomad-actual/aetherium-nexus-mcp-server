@@ -176,7 +176,7 @@ A healthy server responds with an SSE `message` event containing `serverInfo: { 
     ```
 3. Register it in `src/server/mcp.server.ts` by adding `buildMyTool()` to the `toolsDef` array
 4. If the tool needs config, add env var parsing to `src/utils/config.ts` and extend `AetheriumConfig` in `src/types.ts`
-5. Regenerate API docs (`openapi.json`, `docs/api.md`) with the `api-docs` opencode skill
+5. Regenerate API docs (`openapi.json`, `docs/api.md`) with the `api-docs` agent skill
 
 ### Common pitfalls
 
@@ -228,8 +228,8 @@ Before writing a fix, write the failing reproduction first — a failing unit te
 
 ## Documentation
 
-- **`openapi.json`** (root) and **`docs/api.md`** are generated from the tool definitions by the `api-docs` opencode skill (`.opencode/skills/api-docs/`). Regenerate them after adding/changing tools.
-- This file (`docs/AGENTS.md`) is the primary source for the `readme-gen` opencode skill, which generates `README.md`.
+- **`openapi.json`** (root) and **`docs/api.md`** are generated from the tool definitions by the `api-docs` agent skill (`.agents/skills/api-docs/`). Regenerate them after adding/changing tools.
+- This file (`docs/AGENTS.md`) is the primary source for the `readme-gen` agent skill, which generates `README.md`.
 
 ## CI/CD
 
