@@ -60,6 +60,8 @@ typings/
 
 # Yarn Integrity file
 .yarn-integrity
+# Yarn 4 generated install state (Corepack-managed, no .yarn/releases)
+.yarn/install-state.gz
 
 # dotenv environment variables file
 .env

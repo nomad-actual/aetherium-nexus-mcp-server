@@ -28,7 +28,7 @@ let respondToNtp = false
 
 function buildNtpResponse(): Buffer {
     const res = Buffer.alloc(48)
-    res[0] = 0x23 // LI=0, version=3, mode=4 (server)
+    res[0] = 0x1c // LI=0, version=3, mode=4 (server)
     res[1] = 1 // stratum 1
     const now = Date.now() / 1000
     const seconds = Math.floor(now + NTP_DELTA)
@@ -45,9 +45,14 @@ function buildNtpResponse(): Buffer {
 // a minimal valid NTP packet.
 const udp = await new Promise<dgram.Socket>((resolve) => {
     const socket = dgram.createSocket('udp4')
-    socket.on('message', (_req, rinfo) => {
+    socket.on('message', (req, rinfo) => {
         if (!respondToNtp) return
-        socket.send(buildNtpResponse(), 0, 48, rinfo.port, rinfo.address)
+        const res = buildNtpResponse()
+        // Echo the request's transmit timestamp as the originate timestamp,
+        // as a real NTP server does; ntp-time >= 2.2 rejects replies that
+        // don't match the outstanding request.
+        req.copy(res, 24, 40, 48)
+        socket.send(res, 0, 48, rinfo.port, rinfo.address)
     })
     socket.bind(0, '127.0.0.1', () => resolve(socket))
 })
