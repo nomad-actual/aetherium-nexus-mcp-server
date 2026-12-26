@@ -5,6 +5,7 @@ import type { ImageFormat, Logger, SearchResults, SearchResultAny } from 'bandca
 
 import type { AetheriumConfig } from '../../../types.ts'
 import { crewNote, fetchSearchPage } from '../http.ts'
+import { extractFormats } from '../formats.ts'
 import { cleanText, dedupeBy, errorMessage, parseDocument, prettifySlug } from '../dom.ts'
 import { getSsrfRefusalReason } from '../../webscraper/ssrf.ts'
 import logger from '../../logger.ts'
@@ -45,7 +46,7 @@ export const bandcamp: IMusicSource = {
             try {
                 const hits = await searchViaLibrary(query, cookie, config.music.maxResults)
                 if (hits.length > 0) {
-                    return { source: this.id, status: 'found', hits }
+                    return { source: this.id, status: 'found', hits: await enrichBandcampHits(hits, config, signal, cookie) }
                 }
                 // The library reported no matches — re-confirm through the
                 // HTML path so a stale cookie that hits a challenge page
@@ -172,7 +173,77 @@ async function searchViaHtml(
     if (hits.length === 0) {
         return { source: 'bandcamp', status: 'empty' }
     }
-    return { source: 'bandcamp', status: 'found', hits }
+    return { source: 'bandcamp', status: 'found', hits: await enrichBandcampHits(hits, config, signal, cookie) }
+}
+
+/** Fetches a release page and returns its HTML; throws on HTTP/network failure. */
+type ReleasePageFetcher = (url: string, signal: AbortSignal) => Promise<string>
+
+const defaultReleasePageFetcher =
+    (config: AetheriumConfig, cookie: string): ReleasePageFetcher =>
+    async (url, signal) => {
+        const fetched = await fetchSearchPage(url, config, signal, cookie ? { Cookie: cookie } : undefined)
+        if (fetched.status >= 400) throw new Error(`Bandcamp returned HTTP ${fetched.status}`)
+        return fetched.html
+    }
+
+/**
+ * Confirm download formats (and price, when the search path lacked it) by
+ * opening each release page. Best-effort: a failed fetch leaves the hit
+ * untouched, so formats stay unconfirmed rather than guessed. Hits are
+ * fetched in parallel under the caller's signal.
+ */
+export async function enrichBandcampHits(
+    hits: MusicHit[],
+    config: AetheriumConfig,
+    signal: AbortSignal,
+    cookie = '',
+    fetchPage: ReleasePageFetcher = defaultReleasePageFetcher(config, cookie),
+): Promise<MusicHit[]> {
+    return Promise.all(
+        hits.map(async (hit) => {
+            try {
+                const parsed = parseBandcampReleasePage(await fetchPage(hit.url, signal))
+                return {
+                    ...hit,
+                    ...(parsed.formats ? { formats: parsed.formats } : {}),
+                    ...(parsed.price && !hit.price ? { price: parsed.price } : {}),
+                }
+            } catch {
+                return hit
+            }
+        }),
+    )
+}
+
+/**
+ * Parse a Bandcamp release page for the download formats it offers and the
+ * first price shown in the buy/download area. The library exposes no
+ * download-format API, so this is the confirmation path. Returns only what
+ * the page actually shows: no formats found means unconfirmed, not MP3.
+ */
+export function parseBandcampReleasePage(html: string): { formats?: string[]; price?: string } {
+    const doc = parseDocument(html)
+    const areaText = Array.from(doc.querySelectorAll('[id], [class]'))
+        .filter((el) => {
+            const marker = `${el.getAttribute('id') ?? ''} ${el.getAttribute('class') ?? ''}`.toLowerCase()
+            return marker.includes('download') || marker.includes('buypanel')
+        })
+        .map((el) => el.textContent ?? '')
+        .join(' ')
+
+    const formats = extractFormats(areaText)
+    const price = /\$\s?\d+(?:\.\d{1,2})?/.exec(areaText)?.[0]?.replace(/\s/, '')
+    if (formats.length > 0 || price) return { ...(formats.length ? { formats } : {}), ...(price ? { price } : {}) }
+
+    // Fallback: download-format data embedded in page scripts.
+    for (const script of Array.from(doc.querySelectorAll('script'))) {
+        const text = script.textContent ?? ''
+        if (!/download/i.test(text)) continue
+        const scriptFormats = extractFormats(text)
+        if (scriptFormats.length > 0) return { formats: scriptFormats }
+    }
+    return {}
 }
 
 const BANDCAMP_RELEASE_KINDS = new Set(['album', 'track'])

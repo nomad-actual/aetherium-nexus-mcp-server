@@ -138,6 +138,9 @@ export function parseAmazonResults(html: string, hostBase: string, maxResults: n
             // several shapes (/dp/<ASIN>?ref=..., /dp/<ASIN>/ref=...?dib=...),
             // but the product is identified by the ASIN alone.
             url: canonicalAmazonUrl(url),
+            // The digital-music department sells MP3 downloads only — a
+            // store-level fact, so no release-page fetch is needed.
+            formats: ['MP3'],
             ...(artist ? { artist } : {}),
             ...(price ? { price } : {}),
         })

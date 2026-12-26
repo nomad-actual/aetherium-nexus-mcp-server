@@ -5,10 +5,12 @@ import type { IMusicSource } from './types.ts'
 
 /**
  * Primary sources — the stores the operator buys music from. All are
- * queried in parallel on every music-search call.
+ * queried in parallel on every music-search call. The array order is the
+ * display weight: Bandcamp first (lossless, artist-friendly), Beatport
+ * second (lossless), then the rest.
  */
 export function getPrimarySources(): IMusicSource[] {
-    return [bandcamp, amazon, beatport]
+    return [bandcamp, beatport, amazon]
 }
 
 /**

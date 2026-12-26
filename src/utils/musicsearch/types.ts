@@ -10,6 +10,13 @@ export type MusicHit = {
     price?: string
     /** Optional item kind (e.g. 'release', 'track') when the source knows it. */
     kind?: string
+    /**
+     * Download formats confirmed on the release page (e.g. ['FLAC', 'MP3']).
+     * Absent when the source could not confirm formats — never guessed.
+     * Lossless formats (FLAC/ALAC/WAV/AIFF) are strongly preferred in
+     * ranking, but lossy hits are still shown.
+     */
+    formats?: string[]
     url: string
 }
 

@@ -5,9 +5,10 @@ import { fileURLToPath } from 'node:url'
 
 import { getConfig } from '../../config.ts'
 import type { AetheriumConfig } from '../../../types.ts'
-import { mapLibraryHits, parseBandcampResults } from '../sources/bandcamp.ts'
+import { enrichBandcampHits, mapLibraryHits, parseBandcampReleasePage, parseBandcampResults } from '../sources/bandcamp.ts'
 import { amazonBlockReason, parseAmazonResults } from '../sources/amazon.ts'
-import { parseBeatportResults } from '../sources/beatport.ts'
+import { enrichBeatportHits, parseBeatportFormats, parseBeatportResults } from '../sources/beatport.ts'
+import { extractFormats, hasLossless, sortLosslessFirst } from '../formats.ts'
 import { runMusicSearch, formatMusicSearch } from '../../../tools/musicsearch.ts'
 import type { IMusicSource, MusicSourceOutcome } from '../types.ts'
 
@@ -448,6 +449,99 @@ test('formatMusicSearch: fallback ran and found something', (t) => {
     t.false(out.isError ?? false)
     t.true(text.includes('Found 1 result(s) on 1 of 2 source(s): Discogs'))
     t.true(text.includes('## Discogs (1)'))
+})
+
+// ---------------------------------------------------------------------------
+// Format confirmation
+// ---------------------------------------------------------------------------
+
+test('formats: extractFormats recognises known formats in display order', (t) => {
+    t.deepEqual(extractFormats('Download: MP3 320, FLAC and WAV'), ['FLAC', 'WAV', 'MP3'])
+    t.deepEqual(extractFormats('no audio formats here'), [])
+    t.false(hasLossless({ title: 'x', url: 'u', formats: ['MP3'] }))
+    t.true(hasLossless({ title: 'x', url: 'u', formats: ['MP3', 'FLAC'] }))
+    t.deepEqual(
+        sortLosslessFirst([
+            { title: 'mp3', url: '1', formats: ['MP3'] },
+            { title: 'flac', url: '2', formats: ['FLAC'] },
+        ]).map((h) => h.title),
+        ['flac', 'mp3'],
+    )
+})
+
+test('bandcamp: release page confirms formats and price from the buy panel', (t) => {
+    t.deepEqual(parseBandcampReleasePage(fixtures('bandcamp-release.html')), {
+        formats: ['FLAC', 'ALAC', 'WAV', 'MP3', 'OGG'],
+        price: '$10.00',
+    })
+})
+
+test('bandcamp: release page without download info stays unconfirmed', (t) => {
+    t.deepEqual(parseBandcampReleasePage(fixtures('empty.html')), {})
+})
+
+test('bandcamp: enrichment attaches confirmed formats, failures leave hits untouched', async (t) => {
+    const hits = await enrichBandcampHits(
+        [
+            { title: 'RAM', url: 'https://daftpunk.bandcamp.com/album/random-access-memories' },
+            { title: 'Broken', url: 'https://x.bandcamp.com/album/broken' },
+        ],
+        testConfig(),
+        noSignal,
+        '',
+        async (url) => {
+            if (url.includes('broken')) throw new Error('boom')
+            return fixtures('bandcamp-release.html')
+        },
+    )
+    t.deepEqual(hits[0].formats, ['FLAC', 'ALAC', 'WAV', 'MP3', 'OGG'])
+    t.is(hits[0].price, '$10.00')
+    t.is(hits[1].formats, undefined)
+})
+
+test('beatport: release page confirms formats from __NEXT_DATA__', (t) => {
+    t.deepEqual(parseBeatportFormats(fixtures('beatport-release.html')), ['WAV', 'AIFF', 'MP3'])
+    t.is(parseBeatportFormats(fixtures('empty.html')), undefined)
+})
+
+test('beatport: enrichment attaches confirmed formats', async (t) => {
+    const hits = await enrichBeatportHits(
+        [{ title: 'Some Release', url: 'https://www.beatport.com/release/some-release/123456' }],
+        testConfig(),
+        noSignal,
+        async () => fixtures('beatport-release.html'),
+    )
+    t.deepEqual(hits[0].formats, ['WAV', 'AIFF', 'MP3'])
+})
+
+test('amazon: digital-music hits are MP3 only', (t) => {
+    const hits = parseAmazonResults(fixtures('amazon-results.html'), 'https://www.amazon.com', 10)
+    t.true(hits.length > 0)
+    t.true(hits.every((h) => h.formats?.join(',') === 'MP3'))
+})
+
+test('formatMusicSearch: shows formats, lossless first, unconfirmed marked', (t) => {
+    const out = formatMusicSearch(
+        'x',
+        {
+            primary: [
+                {
+                    source: 'bandcamp', status: 'found', hits: [
+                        { title: 'Lossy', url: 'https://b/1', formats: ['MP3'] },
+                        { title: 'Lossless', url: 'https://b/2', formats: ['FLAC', 'MP3'] },
+                        { title: 'Unknown', url: 'https://b/3' },
+                    ],
+                },
+            ],
+            fallback: [],
+            fallbackRan: false,
+        },
+        new Map([['bandcamp', 'Bandcamp']]),
+    )
+    const text = textOf(out)
+    t.true(text.indexOf('Lossless') < text.indexOf('Lossy'), 'lossless hit listed first')
+    t.true(text.includes('Lossless [FLAC, MP3]'))
+    t.true(text.includes('Unknown [format not confirmed]'))
 })
 
 test('formatMusicSearch: all sources unavailable is an error', (t) => {

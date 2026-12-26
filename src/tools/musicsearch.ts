@@ -6,6 +6,8 @@ import { getConfig } from '../utils/config.ts'
 import { abort } from '../utils/promises.ts'
 import logger from '../utils/logger.ts'
 import { getFallbackSources, getPrimarySources } from '../utils/musicsearch/index.ts'
+import { sortLosslessFirst } from '../utils/musicsearch/formats.ts'
+import { resolveMediaQuery } from '../utils/musicsearch/resolve.ts'
 import { errorMessage } from '../utils/musicsearch/dom.ts'
 import type { IMusicSource, MusicSourceOutcome } from '../utils/musicsearch/types.ts'
 
@@ -119,12 +121,15 @@ function formatOutcomeLine(o: MusicSourceOutcome, nameById: Map<string, string>)
 
 function formatHits(o: FoundOutcome, nameById: Map<string, string>): string {
     const name = nameById.get(o.source) ?? o.source
-    const lines: string[] = [`## ${name} (${o.hits.length})`]
-    o.hits.forEach((h, i) => {
+    // Lossless hits first within a source (strong preference, not a filter).
+    const hits = sortLosslessFirst(o.hits)
+    const lines: string[] = [`## ${name} (${hits.length})`]
+    hits.forEach((h, i) => {
         const who = h.artist ? ` — ${h.artist}` : ''
         const price = h.price ? ` [${h.price}]` : ''
         const kind = h.kind ? ` <${h.kind}>` : ''
-        lines.push(`${i + 1}. ${h.title}${who}${kind}${price}`)
+        const formats = h.formats ? ` [${h.formats.join(', ')}]` : ' [format not confirmed]'
+        lines.push(`${i + 1}. ${h.title}${who}${kind}${price}${formats}`)
         lines.push(`   ${h.url}`)
     })
     return lines.join('\n')
@@ -200,8 +205,14 @@ export async function musicSearch(
         }
     }
 
+    // A YouTube/Spotify URL resolves to an artist/title query first;
+    // plain free text passes through unchanged.
+    const resolvedQuery = await resolveMediaQuery(query, config, signal)
+    if (resolvedQuery !== query) {
+        logger.info({ from: query, to: resolvedQuery }, '[MusicSearch] Resolved media URL to a search query')
+    }
     const start = Date.now()
-    const result = await runMusicSearch(query, config, signal)
+    const result = await runMusicSearch(resolvedQuery, config, signal)
     const duration = ((Date.now() - start) / 1000).toFixed(2)
 
     const nameById = new Map<string, string>()
@@ -214,7 +225,7 @@ export async function musicSearch(
         '[MusicSearch] Complete',
     )
 
-    const out = formatMusicSearch(query, result, nameById)
+    const out = formatMusicSearch(resolvedQuery, result, nameById)
     return {
         ...out,
         content: [
@@ -230,13 +241,15 @@ export function buildMusicSearchTool(): ToolsDef {
         config: {
             title: 'Music Search',
             description:
-                'Searches music stores directly (Bandcamp, Amazon Music, Beatport) for releases/albums/tracks matching the query ' +
-                'and returns a list of purchase sources with links. If the primary stores find nothing, configured fallback ' +
-                'sources are consulted as a second pass.',
+                'Searches music stores directly (Bandcamp first, then Beatport, then Amazon Music) for tracks matching the ' +
+                'query and returns purchase links with confirmed download formats where available. Lossless formats are ' +
+                'preferred but lossy results still show. Accepts free text or a YouTube/Spotify URL, which is resolved to ' +
+                'an artist/title query first. If the primary stores find nothing, configured fallback sources are consulted ' +
+                'as a second pass.',
             inputSchema: {
                 query: z
                     .string()
-                    .describe('Artist, album, track or free-text query to search the music stores for')
+                    .describe('Artist, track or free-text query, or a YouTube/Spotify URL to resolve first')
                     .trim()
                     .nonempty(),
             },
