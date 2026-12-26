@@ -1,4 +1,13 @@
-import { fetchWeatherApi } from 'openmeteo'
+// openmeteo is CommonJS. We access fetchWeatherApi through the module object
+// at call time instead of via a static named import: ESM named-import
+// bindings are frozen at link time, so a test that monkey-patches
+// require('openmeteo').fetchWeatherApi would never be picked up otherwise
+// (and the test would silently hit the real API).
+import { createRequire } from 'node:module'
+import type { fetchWeatherApi as FetchWeatherApi } from 'openmeteo'
+
+const require = createRequire(import.meta.url)
+const openmeteo = require('openmeteo') as { fetchWeatherApi: typeof FetchWeatherApi }
 import { closestMatch, findNearestCity, makeLocationString, searchLocation } from '../utils/location.ts'
 import z from 'zod'
 import { formatDate, formatTemperature } from '../utils/formatter.ts'
@@ -186,7 +195,7 @@ async function fetchWeather(weatherQuery: WeatherQuery, signal: AbortSignal): Pr
     }
 
     // undefined are defaulted
-    const responses: WeatherApiResponse[] = await fetchWeatherApi(
+    const responses: WeatherApiResponse[] = await openmeteo.fetchWeatherApi(
         url,
         params, 
         undefined, // num retries

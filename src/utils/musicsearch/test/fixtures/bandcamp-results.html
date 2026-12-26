@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><title>Search results for "justice" - Bandcamp</title></head>
+<body>
+  <header>
+    <nav>
+      <a href="https://bandcamp.com/discover">Discover</a>
+      <a href="https://bandcamp.com/login">Log in</a>
+      <a href="https://bandcamp.com/tag/electronic">electronic</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Search results for "justice"</h1>
+    <ul id="search-results">
+      <li class="row">
+        <a class="cover" href="https://justice.bandcamp.com/album/cross" title="Cross">
+          <img src="https://f4.bcbits.com/img/000.jpg">
+        </a>
+        <div class="meta">
+          <a href="https://justice.bandcamp.com/album/cross" title="Cross">Cross</a>
+          <span class="artist"><a href="https://justice.bandcamp.com/">Justice</a></span>
+        </div>
+      </li>
+      <li class="row">
+        <a class="cover" href="https://justice.bandcamp.com/album/cross?from=search" title="Cross">
+          <img src="https://f4.bcbits.com/img/000.jpg">
+        </a>
+        <div class="meta">
+          <!-- same release with a tracking query param: different URL string,
+               but the dedupe-by-path test expects it to survive as a separate
+               entry only if the path differs — here it must be deduped by URL
+               string? NO: query params differ, so this stays. It is a second
+               result card on purpose. -->
+          <a href="https://justice.bandcamp.com/album/cross?from=search">Cross (second card)</a>
+        </div>
+      </li>
+      <li class="row">
+        <a class="cover" href="https://synapson.bandcamp.com/album/blue-jeans" title="Blue Jeans">
+          <img src="https://f4.bcbits.com/img/001.jpg">
+        </a>
+        <div class="meta">
+          <a href="https://synapson.bandcamp.com/album/blue-jeans">Blue Jeans</a>
+          <span class="artist"><a href="https://synapson.bandcamp.com/">Synapson</a></span>
+        </div>
+      </li>
+      <li class="row">
+        <a class="cover" href="https://justice.bandcamp.com/track/d.A.N.C.E." title="d.A.N.C.E.">
+          <img src="https://f4.bcbits.com/img/002.jpg">
+        </a>
+        <div class="meta">
+          <a href="https://justice.bandcamp.com/track/d.A.N.C.E.">d.A.N.C.E.</a>
+        </div>
+      </li>
+      <!-- duplicate of the first release, must be deduped -->
+      <li class="row">
+        <a class="cover" href="https://justice.bandcamp.com/album/cross" title="Cross">
+          <img src="https://f4.bcbits.com/img/000.jpg">
+        </a>
+      </li>
+    </ul>
+    <footer>
+      <a href="https://bandcamp.com/about">About</a>
+      <a href="https://justice.bandcamp.com/">Artist homepage (no release slug, must be ignored)</a>
+      <a href="https://justice.bandcamp.com/album">Bare kind path (must be ignored)</a>
+    </footer>
+  </main>
+</body>
+</html>

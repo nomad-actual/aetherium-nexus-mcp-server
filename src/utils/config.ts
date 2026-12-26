@@ -66,6 +66,11 @@ export function getConfig(): AetheriumConfig {
     const searchTimeout = parseInt(process.env.SEARCH_TIMEOUT || '', 10) || 5_000
     const maxResults = parseInt(process.env.SEARCH_MAX_RESULTS || '', 10) || 5
 
+    const musicMaxResults = Math.max(1, parseInt(process.env.MUSIC_MAX_RESULTS || '', 10) || 10)
+    const musicAmazonHost = stripEnvComment(process.env.MUSIC_AMAZON_HOST) || 'https://www.amazon.com'
+    const musicTimeout = parseInt(process.env.MUSIC_SEARCH_TIMEOUT || '', 10) || 15_000
+    const musicBandcampCookie = process.env.MUSIC_BANDCAMP_COOKIE || ''
+
     // An unparseable CRW host would fail every scrape attempt; blank it
     // so the local fallback runs instead (same as unset).
     const crwHost = stripEnvComment(process.env.SCRAPER_CRW_HOST)
@@ -100,6 +105,12 @@ export function getConfig(): AetheriumConfig {
             host: searchHost,
             timeout: searchTimeout,
             maxResults: maxResults,
+        },
+        music: {
+            maxResults: musicMaxResults,
+            amazonHost: musicAmazonHost,
+            timeout: musicTimeout,
+            bandcampCookie: musicBandcampCookie,
         },
         scraper: {
             contentLimit: parseInt(process.env.SCRAPER_CONTENT_LIMIT || '', 10) || 100_000,

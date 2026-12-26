@@ -128,6 +128,12 @@ export type AetheriumConfig = {
         timeout: number
         maxResults: number
     },
+    music: {
+        maxResults: number,
+        amazonHost: string,
+        timeout: number,
+        bandcampCookie: string
+    },
     weather: {
         forecastDays: number,
     },
