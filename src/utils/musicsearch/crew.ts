@@ -27,7 +27,7 @@ export function crwConfigured(config: AetheriumConfig): boolean {
     return config.scraper.crw.host !== ''
 }
 
-type CrewScrapeResponse = {
+type CrwScrapeResponse = {
     success: boolean
     data?: {
         markdown?: string | null
@@ -166,9 +166,9 @@ export async function fetchHtmlViaCrew(
         if (value) chunks.push(value)
     }
 
-    let json: CrewScrapeResponse
+    let json: CrwScrapeResponse
     try {
-        json = JSON.parse(Buffer.concat(chunks).toString()) as CrewScrapeResponse
+        json = JSON.parse(Buffer.concat(chunks).toString()) as CrwScrapeResponse
     } catch {
         throw new Error('CRW returned a non-JSON response')
     }
