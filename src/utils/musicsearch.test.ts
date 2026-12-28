@@ -397,18 +397,18 @@ test('formatMusicSearch: shows formats, lossless first, unconfirmed marked', (t)
 // ---------------------------------------------------------------------------
 
 const searxngFixtureResults = [
-    { url: 'https://dramab.bandcamp.com/track/shaolin-style-prod-flipmode', title: 'Shaolin Style (Prod. FlipMode) | Drama B' },
-    { url: 'https://www.beatport.com/track/heavenbound/31249685', title: 'Tritonal, RYVM - Heavenbound' },
-    { url: 'https://www.beatport.com/release/heavenbound/7440353', title: 'Heavenbound [Enhanced Recordings]' },
-    { url: 'https://www.amazon.com/dp/B000145704', title: 'Random Access Memories' },
+    { url: 'https://dramab.bandcamp.com/track/shaolin-style-prod-flipmode', title: 'Shaolin Style (Prod. FlipMode) | Drama B', content: '' },
+    { url: 'https://www.beatport.com/track/heavenbound/31249685', title: 'Tritonal, RYVM - Heavenbound', content: '' },
+    { url: 'https://www.beatport.com/release/heavenbound/7440353', title: 'Heavenbound [Enhanced Recordings]', content: '' },
+    { url: 'https://www.amazon.com/dp/B000145704', title: 'Random Access Memories', content: '' },
     // Non-purchasable / non-store results must be dropped:
-    { url: 'https://www.beatport.com/artist/tritonal/75268', title: 'Tritonal on Beatport' },
-    { url: 'https://www.beatport.com/search?q=tritonal', title: 'tritonal - Beatport' },
-    { url: 'https://dramab.bandcamp.com/', title: 'Drama B' },
-    { url: 'https://www.youtube.com/watch?v=x', title: 'Video' },
-    { url: 'https://dramab.bandcamp.com/track/shaolin-style-prod-flipmode?from=search', title: 'Duplicate' },
-    { url: 'not a url', title: 'Broken' },
-    { title: 'No URL' },
+    { url: 'https://www.beatport.com/artist/tritonal/75268', title: 'Tritonal on Beatport', content: '' },
+    { url: 'https://www.beatport.com/search?q=tritonal', title: 'tritonal - Beatport', content: '' },
+    { url: 'https://dramab.bandcamp.com/', title: 'Drama B', content: '' },
+    { url: 'https://www.youtube.com/watch?v=x', title: 'Video', content: '' },
+    { url: 'https://dramab.bandcamp.com/track/shaolin-style-prod-flipmode?from=search', title: 'Duplicate', content: '' },
+    { url: 'not a url', title: 'Broken', content: '' },
+    { url: '', title: 'No URL', content: '' },
 ]
 
 test('searxng: maps only store release/track/product URLs, dedupes, derives kind', (t) => {
@@ -429,8 +429,8 @@ test('registry: SearXNG is the first primary source, no fallbacks configured', (
 
 test('searxng: accepts Amazon locale hosts', (t) => {
     const hits = mapSearXNGResults([
-        { url: 'https://www.amazon.co.uk/dp/B000145704', title: 'RAM' },
-        { url: 'https://www.amazon.com/dp/short', title: 'Bad ASIN' },
+        { url: 'https://www.amazon.co.uk/dp/B000145704', title: 'RAM', content: '' },
+        { url: 'https://www.amazon.com/dp/short', title: 'Bad ASIN', content: '' },
     ], 10)
     t.is(hits.length, 1)
     t.deepEqual(hits[0].formats, ['MP3'])
@@ -455,9 +455,9 @@ test('searxng: fetch failure is unavailable, zero results is empty', async (t) =
     const cfg = searxngConfig()
     const failed = await searchSearXNG('x', cfg, noSignal, async () => { throw new Error('boom') })
     t.is(failed.status, 'unavailable')
-    const empty = await searchSearXNG('x', cfg, noSignal, async () => ({ results: [] }))
+    const empty = await searchSearXNG('x', cfg, noSignal, async () => ({ query: 'x', results: [] }))
     t.is(empty.status, 'empty')
-    const noArray = await searchSearXNG('x', cfg, noSignal, async () => ({}))
+    const noArray = await searchSearXNG('x', cfg, noSignal, async () => ({ query: 'x' }) as never)
     t.is(noArray.status, 'unavailable')
 })
 
@@ -465,7 +465,7 @@ test('searxng: search passes the query through to the shared SearXNG fetch', asy
     let seenQuery = ''
     const out = await searchSearXNG('tritonal', searxngConfig(), noSignal, async (query) => {
         seenQuery = query
-        return { results: [] }
+        return { query, results: [] }
     })
     t.is(out.status, 'empty')
     t.is(seenQuery, 'tritonal')

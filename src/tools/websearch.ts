@@ -3,21 +3,15 @@ import z from 'zod';
 
 import type { AetheriumConfig, ToolsDef } from '../types.ts';
 import { getConfig } from '../utils/config.ts';
-import { fetchSearXNGJson } from '../utils/search.ts';
+import { fetchSearXNGJson, type SearXNGSearchResult } from '../utils/search.ts';
 import { doWebScrape } from '../utils/webscraper/webscraper.ts';
 
-type SearXNGResult = {
-    url: string,
-    title: string,
-    content: string // short description
+async function searchForResults(queryArg: string, config: AetheriumConfig, abortSignal: AbortSignal): Promise<SearXNGSearchResult[]> {
+    const data = await fetchSearXNGJson(queryArg, config, abortSignal)
+    return data.results ?? []
 }
 
-async function searchForResults(queryArg: string, config: AetheriumConfig, abortSignal: AbortSignal): Promise<SearXNGResult[]> {
-    const data = await fetchSearXNGJson(queryArg, config, abortSignal) as { results?: SearXNGResult[] }
-    return data?.results ?? []
-}
-
-function filterSites(searchResults: SearXNGResult[], config: AetheriumConfig) {
+function filterSites(searchResults: SearXNGSearchResult[], config: AetheriumConfig) {
     // filter out sites that do not produce good html content for reader mode
     // we will get the top X results and grab the content
     return searchResults.slice(0, config.search.maxResults)

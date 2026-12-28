@@ -5,7 +5,7 @@ import type { AetheriumConfig } from '../types.ts'
 import { getScrapeDispatcher } from './webscraper/dispatcher.ts'
 import { assertFetchableUrl, getSsrfRefusalReason } from './webscraper/ssrf.ts'
 import { crwConfigured, crwScrape } from './webscraper/crwClient.ts'
-import { fetchSearXNGJson } from './search.ts'
+import { fetchSearXNGJson, type SearXNGResponse, type SearXNGSearchResult } from './search.ts'
 import logger from './logger.ts'
 
 
@@ -610,16 +610,11 @@ export const searxng: IMusicSource = {
     },
 }
 
-type SearXNGResult = {
-    url?: unknown
-    title?: unknown
-}
-
 export async function searchSearXNG(
     query: string,
     config: AetheriumConfig,
     signal: AbortSignal,
-    fetchJson: (query: string, signal: AbortSignal) => Promise<unknown> = (q, s) => fetchSearXNGJson(q, config, s),
+    fetchJson: (query: string, signal: AbortSignal) => Promise<SearXNGResponse> = (q, s) => fetchSearXNGJson(q, config, s),
 ): Promise<MusicSourceOutcome> {
     if (!config.search.host) {
         return {
@@ -629,7 +624,7 @@ export async function searchSearXNG(
         }
     }
 
-    let data: unknown
+    let data: SearXNGResponse
     try {
         data = await fetchJson(query, signal)
     } catch (err) {
@@ -638,12 +633,11 @@ export async function searchSearXNG(
         return { source: 'searxng', status: 'unavailable', reason }
     }
 
-    const results = (data as { results?: unknown })?.results
-    if (!Array.isArray(results)) {
+    if (!Array.isArray(data?.results)) {
         return { source: 'searxng', status: 'unavailable', reason: 'SearXNG returned no results array' }
     }
 
-    const hits = mapSearXNGResults(results as SearXNGResult[], config.music.maxResults)
+    const hits = mapSearXNGResults(data.results, config.music.maxResults)
     if (hits.length === 0) {
         return { source: 'searxng', status: 'empty' }
     }
@@ -692,10 +686,10 @@ function kindFromPath(url: URL): string | undefined {
  * pages, homepages, and non-store results are dropped. Pure function,
  * exported for tests.
  */
-export function mapSearXNGResults(results: SearXNGResult[], maxResults: number): MusicHit[] {
+export function mapSearXNGResults(results: SearXNGSearchResult[], maxResults: number): MusicHit[] {
     const candidates: MusicHit[] = []
     for (const result of results) {
-        if (typeof result.url !== 'string' || typeof result.title !== 'string') continue
+        if (!result.url || !result.title) continue
         const title = result.title.trim()
         if (!title) continue
         let url: URL
