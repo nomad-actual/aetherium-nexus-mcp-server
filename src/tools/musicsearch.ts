@@ -5,11 +5,11 @@ import type { AetheriumConfig, ToolsDef } from '../types.ts'
 import { getConfig } from '../utils/config.ts'
 import { abort } from '../utils/promises.ts'
 import logger from '../utils/logger.ts'
-import { getFallbackSources, getPrimarySources } from '../utils/musicsearch/index.ts'
-import { sortLosslessFirst } from '../utils/musicsearch/formats.ts'
-import { resolveMediaQuery } from '../utils/musicsearch/resolve.ts'
-import { errorMessage } from '../utils/musicsearch/dom.ts'
-import type { IMusicSource, MusicSourceOutcome } from '../utils/musicsearch/types.ts'
+import { getFallbackSources, getPrimarySources } from '../utils/musicsearch.ts'
+import { sortLosslessFirst } from '../utils/musicsearch.ts'
+import { resolveMediaQuery } from '../utils/musicsearch.ts'
+import { errorMessage } from '../utils/musicsearch.ts'
+import type { IMusicSource, MusicSourceOutcome } from '../utils/musicsearch.ts'
 
 type SourceSet = {
     primary: IMusicSource[]
@@ -177,7 +177,7 @@ export function formatMusicSearch(
         } else if (result.fallback.length === 0) {
             parts.push(
                 'No fallback sources are configured yet. Add more stores in ' +
-                'src/utils/musicsearch/index.ts (getFallbackSources) to widen the search.',
+                'src/utils/musicsearch.ts (getFallbackSources) to widen the search.',
             )
         }
     }

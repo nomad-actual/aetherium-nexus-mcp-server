@@ -1,14 +1,21 @@
 import test from 'ava'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.d.ts'
-import { getConfig } from '../../config.ts'
-import type { AetheriumConfig } from '../../../types.ts'
-import { enrichBandcampHits, enrichBeatportHits, parseBandcampReleasePage, parseBeatportFormats } from '../enrich.ts'
-import { amazonBlockReason, parseAmazonResults } from '../sources/amazon.ts'
-import { mapSearXNGResults, searchSearXNG } from '../sources/searxng.ts'
-import { getFallbackSources, getPrimarySources } from '../index.ts'
-import { extractFormats, hasLossless, sortLosslessFirst } from '../formats.ts'
-import { runMusicSearch, formatMusicSearch } from '../../../tools/musicsearch.ts'
-import type { IMusicSource, MusicSourceOutcome } from '../types.ts'
+import { getConfig } from './config.ts'
+import type { AetheriumConfig } from '../types.ts'
+import { enrichBandcampHits, enrichBeatportHits, parseBandcampReleasePage, parseBeatportFormats } from './musicsearch.ts'
+import { amazonBlockReason, parseAmazonResults } from './musicsearch.ts'
+import { mapSearXNGResults, searchSearXNG } from './musicsearch.ts'
+import { getFallbackSources, getPrimarySources } from './musicsearch.ts'
+import { extractFormats, hasLossless, sortLosslessFirst } from './musicsearch.ts'
+import { runMusicSearch, formatMusicSearch } from '../tools/musicsearch.ts'
+import type { IMusicSource, MusicSourceOutcome } from './musicsearch.ts'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { fetchHtmlViaCrw } from './musicsearch.ts'
+import { crwConfigured } from './webscraper/crwClient.ts'
+import { crwNote, fetchSearchPage, looksBlocked } from './musicsearch.ts'
+import { cleanMediaTitle, detectMediaUrl, resolveMediaQuery } from './musicsearch.ts'
+
 
 // Only the music section matters for the orchestration tests.
 function testConfig(overrides: { music?: Partial<AetheriumConfig['music']> } = {}): AetheriumConfig {
@@ -454,18 +461,14 @@ test('searxng: fetch failure is unavailable, zero results is empty', async (t) =
     t.is(noArray.status, 'unavailable')
 })
 
-test('searxng: search sends only q and format (no engines/categories)', async (t) => {
-    let seenUrl = ''
-    const out = await searchSearXNG('tritonal', searxngConfig(), noSignal, async (url) => {
-        seenUrl = url
+test('searxng: search passes the query through to the shared SearXNG fetch', async (t) => {
+    let seenQuery = ''
+    const out = await searchSearXNG('tritonal', searxngConfig(), noSignal, async (query) => {
+        seenQuery = query
         return { results: [] }
     })
     t.is(out.status, 'empty')
-    const params = new URL(seenUrl).searchParams
-    t.is(params.get('q'), 'tritonal')
-    t.is(params.get('format'), 'json')
-    t.false(params.has('engines'))
-    t.false(params.has('categories'))
+    t.is(seenQuery, 'tritonal')
 })
 
 test('formatMusicSearch: all sources unavailable is an error', (t) => {
@@ -484,4 +487,413 @@ test('formatMusicSearch: all sources unavailable is an error', (t) => {
 
     t.true(out.isError ?? false)
     t.true(textOf(out).includes('unavailable'))
+})
+
+
+
+
+
+const REAL_HTML = '<html><div data-asin="B000145704">real results</div></html>'
+const CHALLENGE_HTML = '<html><title>Just a moment...</title></html>'
+const CREW_HTML = '<html><div data-asin="B000145704">rendered results</div></html>'
+
+function crwConfig(
+    overrides: {
+        scraper?: { crw?: Partial<AetheriumConfig['scraper']['crw']> }
+        music?: Partial<AetheriumConfig['music']>
+    } = {},
+): AetheriumConfig {
+    const base = getConfig()
+    return {
+        ...base,
+        scraper: {
+            ...base.scraper,
+            crw: { ...base.scraper.crw, ...(overrides.scraper?.crw ?? {}) },
+        },
+        music: { ...base.music, ...(overrides.music ?? {}) },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// looksBlocked
+// ---------------------------------------------------------------------------
+
+test('looksBlocked: 403/503 are blocked regardless of body', (t) => {
+    t.true(looksBlocked(403, '<html>anything</html>'))
+    t.true(looksBlocked(503, '<html>anything</html>'))
+    t.false(looksBlocked(200, '<html>anything</html>'))
+    t.false(looksBlocked(404, '<html>not found</html>'))
+})
+
+test('looksBlocked: challenge markers are detected', (t) => {
+    t.true(looksBlocked(200, '<html>Just a moment...</html>'))
+    t.true(looksBlocked(200, '<html>Client Challenge</html>'))
+    t.true(looksBlocked(200, '<html>var _fs-ch-1T1wmsGaOgGaSxcX</html>'))
+    t.true(looksBlocked(200, '<html>Attention Required</html>'))
+    t.true(looksBlocked(200, '<html>cf-browser-verification</html>'))
+    t.true(looksBlocked(200, '<html>Sorry! Something went wrong!</html>'))
+    t.true(looksBlocked(200, '<html><meta http-equiv="refresh" content="5; URL=/s?bm-verify=AAQ"></html>'))
+    t.true(looksBlocked(200, '<html><script>triggerInterstitialChallenge()</script></html>'))
+})
+
+test('looksBlocked: a real results page is not blocked', (t) => {
+    t.false(looksBlocked(200, REAL_HTML))
+    t.false(looksBlocked(200, '<html><li class="searchresult">Cross by Justice</li></html>'))
+})
+
+// ---------------------------------------------------------------------------
+// fetchSearchPage (injected fetchers, no network)
+// ---------------------------------------------------------------------------
+
+test('fetchSearchPage: real page returns via direct, crw not called', async (t) => {
+    let crwCalled = false
+    const out = await fetchSearchPage(
+        'https://bandcamp.com/search',
+        crwConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } }),
+        noSignal,
+        {
+            direct: async () => ({ status: 200, html: REAL_HTML }),
+            crw: async () => {
+                crwCalled = true
+                return { status: 200, html: CREW_HTML }
+            },
+        },
+    )
+    t.false(crwCalled)
+    t.is(out.via, 'direct')
+    t.is(out.html, REAL_HTML)
+    t.is(out.crwError, undefined)
+})
+
+test('fetchSearchPage: empty results page is NOT escalated to crw', async (t) => {
+    let crwCalled = false
+    const out = await fetchSearchPage(
+        'https://bandcamp.com/search',
+        crwConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } }),
+        noSignal,
+        {
+            direct: async () => ({ status: 200, html: '<html><body>no results</body></html>' }),
+            crw: async () => {
+                crwCalled = true
+                return { status: 200, html: CREW_HTML }
+            },
+        },
+    )
+    t.false(crwCalled, 'a genuine empty page must not spend a CRW call')
+    t.is(out.via, 'direct')
+})
+
+test('fetchSearchPage: challenge page escalates to crw', async (t) => {
+    const out = await fetchSearchPage(
+        'https://www.beatport.com/search',
+        crwConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } }),
+        noSignal,
+        {
+            direct: async () => ({ status: 200, html: CHALLENGE_HTML }),
+            crw: async () => ({ status: 200, html: CREW_HTML }),
+        },
+    )
+    t.is(out.via, 'crw')
+    t.is(out.html, CREW_HTML)
+    t.is(out.crwError, undefined)
+})
+
+test('fetchSearchPage: unconfigured crw keeps the challenge for source detection', async (t) => {
+    const out = await fetchSearchPage(
+        'https://bandcamp.com/search',
+        crwConfig({ scraper: { crw: { host: '' } } }),
+        noSignal,
+        {
+            direct: async () => ({ status: 200, html: CHALLENGE_HTML }),
+            crw: async () => {
+                t.fail('crw must not be called when unconfigured')
+                return { status: 200, html: CREW_HTML }
+            },
+        },
+    )
+    t.is(out.via, 'direct')
+    t.is(out.html, CHALLENGE_HTML)
+    t.is(out.crwError, undefined)
+})
+
+test('fetchSearchPage: crw failure keeps the direct result and records the error', async (t) => {
+    const out = await fetchSearchPage(
+        'https://bandcamp.com/search',
+        crwConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } }),
+        noSignal,
+        {
+            direct: async () => ({ status: 200, html: CHALLENGE_HTML }),
+            crw: async () => {
+                throw new Error('boom')
+            },
+        },
+    )
+    t.is(out.via, 'direct')
+    t.is(out.html, CHALLENGE_HTML)
+    t.is(out.crwError, 'boom')
+})
+
+test('fetchSearchPage: direct network failure escalates to crw', async (t) => {
+    const out = await fetchSearchPage(
+        'https://www.amazon.com/s',
+        crwConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } }),
+        noSignal,
+        {
+            direct: async () => {
+                throw new Error('connect ECONNREFUSED')
+            },
+            crw: async () => ({ status: 200, html: CREW_HTML }),
+        },
+    )
+    t.is(out.via, 'crw')
+    t.is(out.html, CREW_HTML)
+})
+
+test('fetchSearchPage: both paths failing throws a combined reason', async (t) => {
+    await t.throwsAsync(
+        fetchSearchPage(
+            'https://www.amazon.com/s',
+            crwConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } }),
+            noSignal,
+            {
+                direct: async () => {
+                    throw new Error('connect ECONNREFUSED')
+                },
+                crw: async () => {
+                    throw new Error('boom')
+                },
+            },
+        ),
+        { message: /connect ECONNREFUSED.*boom/s },
+    )
+})
+
+test('fetchSearchPage: direct failure without crw configured rethrows the direct error', async (t) => {
+    await t.throwsAsync(
+        fetchSearchPage(
+            'https://www.amazon.com/s',
+            crwConfig({ scraper: { crw: { host: '' } } }),
+            noSignal,
+            {
+                direct: async () => {
+                    throw new Error('connect ECONNREFUSED')
+                },
+                crw: async () => {
+                    t.fail('crw must not be called when unconfigured')
+                    return { status: 200, html: CREW_HTML }
+                },
+            },
+        ),
+        { message: /connect ECONNREFUSED/ },
+    )
+})
+
+test('crwNote: empty without a failure, suffixed with one', (t) => {
+    t.is(crwNote(undefined), '')
+    t.is(crwNote('boom'), ' The CRW fallback was also attempted and failed: boom.')
+})
+
+// ---------------------------------------------------------------------------
+// fetchHtmlViaCrw (local mock CRW server)
+// ---------------------------------------------------------------------------
+
+type CrwRequest = { path: string; auth: string | null; body: Record<string, unknown> }
+
+function startCrwMock(
+    handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
+): Promise<{ url: string; requests: CrwRequest[]; close: () => Promise<void> }> {
+    const requests: CrwRequest[] = []
+    return new Promise((resolve) => {
+        const server = http.createServer((req, res) => {
+            const chunks: Buffer[] = []
+            req.on('data', (c) => chunks.push(c))
+            req.on('end', () => {
+                requests.push({
+                    path: req.url ?? '',
+                    auth: (req.headers.authorization as string | undefined) ?? null,
+                    body: JSON.parse(Buffer.concat(chunks).toString() || '{}'),
+                })
+                handler(req, res)
+            })
+        })
+        server.listen(0, '127.0.0.1', () => {
+            const address = server.address() as AddressInfo
+            resolve({
+                url: `http://127.0.0.1:${address.port}`,
+                requests,
+                close: () => new Promise<void>((r) => server.close(() => r())),
+            })
+        })
+    })
+}
+
+test('fetchHtmlViaCrw: requests rawHtml and returns the rendered document', async (t) => {
+    const mock = await startCrwMock((_req, res) => {
+        res.setHeader('Content-Type', 'application/json')
+        res.end(
+            JSON.stringify({
+                success: true,
+                data: {
+                    rawHtml: CREW_HTML,
+                    metadata: { title: 'Search', statusCode: 200 },
+                },
+            }),
+        )
+    })
+    t.teardown(mock.close)
+
+    const config = crwConfig({ scraper: { crw: { host: mock.url, apiKey: 'test-key' } } })
+    const out = await fetchHtmlViaCrw('https://www.amazon.com/s?k=test', config, noSignal)
+
+    t.is(out.status, 200)
+    t.is(out.html, CREW_HTML)
+
+    t.is(mock.requests.length, 1)
+    t.is(mock.requests[0].path, '/v1/scrape')
+    t.is(mock.requests[0].auth, 'Bearer test-key')
+    t.deepEqual(mock.requests[0].body.formats, ['rawHtml', 'html'])
+    t.is(mock.requests[0].body.onlyMainContent, false)
+    t.is(mock.requests[0].body.url, 'https://www.amazon.com/s?k=test')
+    t.true(typeof mock.requests[0].body.deadlineMs === 'number')
+})
+
+test('fetchHtmlViaCrw: falls back to the html format when rawHtml is absent', async (t) => {
+    const mock = await startCrwMock((_req, res) => {
+        res.end(
+            JSON.stringify({
+                success: true,
+                data: { html: CREW_HTML, metadata: { statusCode: 200 } },
+            }),
+        )
+    })
+    t.teardown(mock.close)
+
+    const config = crwConfig({ scraper: { crw: { host: mock.url } } })
+    const out = await fetchHtmlViaCrw('https://www.amazon.com/s?k=test', config, noSignal)
+    t.is(out.html, CREW_HTML)
+})
+
+test('fetchHtmlViaCrw: CRW error response throws with the reason', async (t) => {
+    const mock = await startCrwMock((_req, res) => {
+        res.end(JSON.stringify({ success: false, error: 'scrape timeout', error_code: 'TIMEOUT' }))
+    })
+    t.teardown(mock.close)
+
+    const config = crwConfig({ scraper: { crw: { host: mock.url } } })
+    await t.throwsAsync(
+        fetchHtmlViaCrw('https://www.amazon.com/s?k=test', config, noSignal),
+        { message: /scrape timeout \(TIMEOUT\)/ },
+    )
+})
+
+test('fetchHtmlViaCrw: HTTP error throws with the status and error body', async (t) => {
+    const mock = await startCrwMock((_req, res) => {
+        res.statusCode = 500
+        res.end(JSON.stringify({ error: 'internal error' }))
+    })
+    t.teardown(mock.close)
+
+    const config = crwConfig({ scraper: { crw: { host: mock.url } } })
+    await t.throwsAsync(
+        fetchHtmlViaCrw('https://www.amazon.com/s?k=test', config, noSignal),
+        { message: /CRW returned internal error/ },
+    )
+})
+
+test('fetchHtmlViaCrw: empty payload throws', async (t) => {
+    const mock = await startCrwMock((_req, res) => {
+        res.end(JSON.stringify({ success: true, data: { markdown: '# nothing', metadata: {} } }))
+    })
+    t.teardown(mock.close)
+
+    const config = crwConfig({ scraper: { crw: { host: mock.url } } })
+    await t.throwsAsync(
+        fetchHtmlViaCrw('https://www.amazon.com/s?k=test', config, noSignal),
+        { message: /no HTML/ },
+    )
+})
+
+test('fetchHtmlViaCrw: unconfigured throws', async (t) => {
+    const config = crwConfig({ scraper: { crw: { host: '' } } })
+    await t.throwsAsync(
+        fetchHtmlViaCrw('https://www.amazon.com/s?k=test', config, noSignal),
+        { message: /not configured/ },
+    )
+})
+
+test('crwConfigured: reflects the host setting', (t) => {
+    t.true(crwConfigured(crwConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } })))
+    t.false(crwConfigured(crwConfig({ scraper: { crw: { host: '' } } })))
+})
+
+
+
+
+const config = getConfig()
+
+test('detectMediaUrl: YouTube watch/shorts and youtu.be', (t) => {
+    t.deepEqual(detectMediaUrl('https://www.youtube.com/watch?v=abc'), { kind: 'youtube', url: 'https://www.youtube.com/watch?v=abc' })
+    t.is(detectMediaUrl('https://youtu.be/abc123')?.kind, 'youtube')
+    t.is(detectMediaUrl('https://www.youtube.com/shorts/abc123')?.kind, 'youtube')
+    t.is(detectMediaUrl('https://www.youtube.com/feed/subscriptions'), null)
+})
+
+test('detectMediaUrl: Spotify track/album, other URLs and free text rejected', (t) => {
+    t.is(detectMediaUrl('https://open.spotify.com/track/abc?si=1')?.kind, 'spotify')
+    t.is(detectMediaUrl('https://open.spotify.com/artist/abc'), null)
+    t.is(detectMediaUrl('https://example.com/track/abc'), null)
+    t.is(detectMediaUrl('daft punk random access memories'), null)
+})
+
+test('cleanMediaTitle: strips upload noise', (t) => {
+    t.is(cleanMediaTitle('Daft Punk - Get Lucky (Official Music Video)'), 'Daft Punk - Get Lucky')
+    t.is(cleanMediaTitle('Song [Lyrics]'), 'Song')
+    t.is(cleanMediaTitle('Song (HD)'), 'Song')
+    t.is(cleanMediaTitle('Artist - Song (Remix)'), 'Artist - Song (Remix)')
+})
+
+test('resolveMediaQuery: plain text passes through', async (t) => {
+    t.is(await resolveMediaQuery('daft punk', config, noSignal), 'daft punk')
+})
+
+test('resolveMediaQuery: YouTube oEmbed title with separator is used as-is', async (t) => {
+    const resolved = await resolveMediaQuery('https://www.youtube.com/watch?v=abc', config, noSignal, {
+        fetchJson: async () => ({ title: 'Daft Punk - Get Lucky (Official Music Video)', author_name: 'Daft Punk' }),
+    })
+    t.is(resolved, 'Daft Punk - Get Lucky')
+})
+
+test('resolveMediaQuery: YouTube bare title gets the channel name', async (t) => {
+    const resolved = await resolveMediaQuery('https://youtu.be/abc', config, noSignal, {
+        fetchJson: async () => ({ title: 'Get Lucky', author_name: 'Daft Punk - Topic' }),
+    })
+    t.is(resolved, 'Daft Punk Get Lucky')
+})
+
+test('resolveMediaQuery: Spotify oEmbed combines author and title', async (t) => {
+    const resolved = await resolveMediaQuery('https://open.spotify.com/track/abc', config, noSignal, {
+        fetchJson: async () => ({ title: 'Get Lucky', author_name: 'Daft Punk' }),
+    })
+    t.is(resolved, 'Daft Punk Get Lucky')
+})
+
+test('resolveMediaQuery: Spotify falls back to page meta tags', async (t) => {
+    const resolved = await resolveMediaQuery('https://open.spotify.com/track/abc', config, noSignal, {
+        fetchJson: async () => {
+            throw new Error('oEmbed unavailable')
+        },
+        fetchPage: async () =>
+            '<html><head><meta property="og:title" content="Get Lucky">' +
+            '<meta name="description" content="Daft Punk · Get Lucky · Random Access Memories · 2013"></head></html>',
+    })
+    t.is(resolved, 'Daft Punk Get Lucky')
+})
+
+test('resolveMediaQuery: resolution failure returns the original query', async (t) => {
+    const resolved = await resolveMediaQuery('https://www.youtube.com/watch?v=abc', config, noSignal, {
+        fetchJson: async () => {
+            throw new Error('network down')
+        },
+    })
+    t.is(resolved, 'https://www.youtube.com/watch?v=abc')
 })

@@ -1,11 +1,10 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.d.ts';
-import { fetch as undiciFetch } from 'undici';
 import z from 'zod';
 
 import type { AetheriumConfig, ToolsDef } from '../types.ts';
 import { getConfig } from '../utils/config.ts';
+import { fetchSearXNGJson } from '../utils/search.ts';
 import { doWebScrape } from '../utils/webscraper/webscraper.ts';
-import { wrapBodyWithSizeLimit } from '../utils/webscraper/dispatcher.ts';
 
 type SearXNGResult = {
     url: string,
@@ -13,41 +12,8 @@ type SearXNGResult = {
     content: string // short description
 }
 
-// this is specifically for searxng
 async function searchForResults(queryArg: string, config: AetheriumConfig, abortSignal: AbortSignal): Promise<SearXNGResult[]> {
-    // http2?
-    const base = config.search.host.replace(/\/+$/, '')
-    const url = new URL(`${base}/search`)
-    url.searchParams.set('q', queryArg)
-    url.searchParams.set('format', 'json')
-    // support categories or specific engines (these will be neat if working)
-    // like search bandcamp for song/artist or something
-
-    const resp = await undiciFetch(url, {
-        signal: AbortSignal.any([abortSignal, AbortSignal.timeout(config.search.timeout)]),
-    })
-    if (!resp.ok) {
-        throw new Error(`SearXNG search failed with status ${resp.status}`)
-    }
-
-    // Cap the SearXNG response body to prevent OOM from a slow-drip or
-    // compromised search backend (F8).  CRW already has this cap.
-    const sizeController = new AbortController()
-    const limitedBody = wrapBodyWithSizeLimit(
-        resp.body as ReadableStream<Uint8Array>,
-        config.scraper.maxBytes,
-        sizeController,
-    )
-
-    const chunks: Uint8Array[] = []
-    const reader = limitedBody.getReader()
-    while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        if (value) chunks.push(value)
-    }
-    const bodyBuffer = Buffer.concat(chunks)
-    const data = JSON.parse(bodyBuffer.toString()) as { results?: SearXNGResult[] }
+    const data = await fetchSearXNGJson(queryArg, config, abortSignal) as { results?: SearXNGResult[] }
     return data?.results ?? []
 }
 
