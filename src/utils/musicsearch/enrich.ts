@@ -20,9 +20,9 @@ type ReleasePageFetcher = (url: string, signal: AbortSignal) => Promise<string>
 // ---------------------------------------------------------------------------
 
 const defaultBandcampReleasePageFetcher =
-    (config: AetheriumConfig, cookie: string): ReleasePageFetcher =>
+    (config: AetheriumConfig): ReleasePageFetcher =>
     async (url, signal) => {
-        const fetched = await fetchSearchPage(url, config, signal, cookie ? { Cookie: cookie } : undefined)
+        const fetched = await fetchSearchPage(url, config, signal)
         if (fetched.status >= 400) throw new Error(`Bandcamp returned HTTP ${fetched.status}`)
         return fetched.html
     }
@@ -36,8 +36,7 @@ export async function enrichBandcampHits(
     hits: MusicHit[],
     config: AetheriumConfig,
     signal: AbortSignal,
-    cookie = '',
-    fetchPage: ReleasePageFetcher = defaultBandcampReleasePageFetcher(config, cookie),
+    fetchPage: ReleasePageFetcher = defaultBandcampReleasePageFetcher(config),
 ): Promise<MusicHit[]> {
     return Promise.all(
         hits.map(async (hit) => {

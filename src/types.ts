@@ -131,8 +131,7 @@ export type AetheriumConfig = {
     music: {
         maxResults: number,
         amazonHost: string,
-        timeout: number,
-        bandcampCookie: string
+        timeout: number
     },
     weather: {
         forecastDays: number,

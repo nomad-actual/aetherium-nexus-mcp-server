@@ -325,7 +325,6 @@ test('bandcamp: enrichment attaches confirmed formats, failures leave hits untou
         ],
         testConfig(),
         noSignal,
-        '',
         async (url) => {
             if (url.includes('broken')) throw new Error('boom')
             return fixtures('bandcamp-release.html')

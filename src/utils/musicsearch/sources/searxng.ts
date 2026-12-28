@@ -205,7 +205,7 @@ async function enrichSearXNGHits(
 
     const [bandcampEnriched, beatportEnriched] = await Promise.all([
         bandcampHits.length > 0
-            ? enrichBandcampHits(bandcampHits, config, signal, config.music.bandcampCookie)
+            ? enrichBandcampHits(bandcampHits, config, signal)
             : Promise.resolve(bandcampHits),
         beatportHits.length > 0
             ? enrichBeatportHits(beatportHits, config, signal)
