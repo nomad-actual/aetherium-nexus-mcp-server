@@ -67,7 +67,6 @@ export function getConfig(): AetheriumConfig {
     const maxResults = parseInt(process.env.SEARCH_MAX_RESULTS || '', 10) || 5
 
     const musicMaxResults = Math.max(1, parseInt(process.env.MUSIC_MAX_RESULTS || '', 10) || 10)
-    const musicAmazonHost = stripEnvComment(process.env.MUSIC_AMAZON_HOST) || 'https://www.amazon.com'
     const musicTimeout = parseInt(process.env.MUSIC_SEARCH_TIMEOUT || '', 10) || 15_000
 
     // An unparseable CRW host would fail every scrape attempt; blank it
@@ -107,7 +106,6 @@ export function getConfig(): AetheriumConfig {
         },
         music: {
             maxResults: musicMaxResults,
-            amazonHost: musicAmazonHost,
             timeout: musicTimeout,
         },
         scraper: {

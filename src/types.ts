@@ -130,7 +130,6 @@ export type AetheriumConfig = {
     },
     music: {
         maxResults: number,
-        amazonHost: string,
         timeout: number
     },
     weather: {

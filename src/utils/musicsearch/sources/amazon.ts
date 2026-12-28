@@ -21,7 +21,7 @@ export const amazon: IMusicSource = {
     id: 'amazon',
     name: 'Amazon Music',
     async search(query: string, config: AetheriumConfig, signal: AbortSignal): Promise<MusicSourceOutcome> {
-        const host = (config.music.amazonHost || DEFAULT_AMAZON_HOST).replace(/\/+$/, '')
+        const host = DEFAULT_AMAZON_HOST
         const url = new URL(`${host}/s`)
         url.searchParams.set('k', query)
         url.searchParams.set('i', DEPARTMENT)
