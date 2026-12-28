@@ -241,8 +241,9 @@ export function buildMusicSearchTool(): ToolsDef {
         config: {
             title: 'Music Search',
             description:
-                'Searches music stores directly (Bandcamp first, then Beatport, then Amazon Music) for tracks matching the ' +
-                'query and returns purchase links with confirmed download formats where available. Lossless formats are ' +
+                'Searches music via the SearXNG web index first (Bandcamp and Beatport hits are discovered there, ' +
+                'since their own search pages block datacenter IPs), then Amazon Music directly, and returns purchase ' +
+                'links with confirmed download formats where available. Lossless formats are ' +
                 'preferred but lossy results still show. Accepts free text or a YouTube/Spotify URL, which is resolved to ' +
                 'an artist/title query first. If the primary stores find nothing, configured fallback sources are consulted ' +
                 'as a second pass.',

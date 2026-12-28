@@ -1,16 +1,20 @@
-import { bandcamp } from './sources/bandcamp.ts'
 import { amazon } from './sources/amazon.ts'
-import { beatport } from './sources/beatport.ts'
+import { searxng } from './sources/searxng.ts'
 import type { IMusicSource } from './types.ts'
 
 /**
- * Primary sources — the stores the operator buys music from. All are
- * queried in parallel on every music-search call. The array order is the
- * display weight: Bandcamp first (lossless, artist-friendly), Beatport
- * second (lossless), then the rest.
+ * Primary sources. All are queried in parallel on every music-search
+ * call. The array order is the display weight: SearXNG first (web-index
+ * discovery, which survives the bot challenges that block the stores'
+ * own /search pages), then Amazon Music's direct search.
+ *
+ * The direct Bandcamp and Beatport search sources were removed: their
+ * /search pages serve bot challenges from datacenter IPs, while their
+ * release pages still confirm price and format — so Bandcamp/Beatport
+ * hits are discovered through SearXNG and enriched in ./enrich.ts.
  */
 export function getPrimarySources(): IMusicSource[] {
-    return [bandcamp, beatport, amazon]
+    return [searxng, amazon]
 }
 
 /**
@@ -30,8 +34,5 @@ export function getPrimarySources(): IMusicSource[] {
  * No fallbacks are configured yet.
  */
 export function getFallbackSources(): IMusicSource[] {
-    return [
-        // Example (once implemented):
-        // discogs,
-    ]
+    return []
 }

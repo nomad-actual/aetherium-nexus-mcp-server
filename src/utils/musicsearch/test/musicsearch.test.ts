@@ -5,9 +5,10 @@ import { fileURLToPath } from 'node:url'
 
 import { getConfig } from '../../config.ts'
 import type { AetheriumConfig } from '../../../types.ts'
-import { enrichBandcampHits, mapLibraryHits, parseBandcampReleasePage, parseBandcampResults } from '../sources/bandcamp.ts'
+import { enrichBandcampHits, enrichBeatportHits, parseBandcampReleasePage, parseBeatportFormats } from '../enrich.ts'
 import { amazonBlockReason, parseAmazonResults } from '../sources/amazon.ts'
-import { enrichBeatportHits, parseBeatportFormats, parseBeatportResults } from '../sources/beatport.ts'
+import { mapSearXNGResults, searchSearXNG } from '../sources/searxng.ts'
+import { getFallbackSources, getPrimarySources } from '../index.ts'
 import { extractFormats, hasLossless, sortLosslessFirst } from '../formats.ts'
 import { runMusicSearch, formatMusicSearch } from '../../../tools/musicsearch.ts'
 import type { IMusicSource, MusicSourceOutcome } from '../types.ts'
@@ -40,103 +41,6 @@ function textOf(r: CallToolResult): string {
     if (c.type !== 'text') throw new Error('expected text content')
     return c.text
 }
-
-// ---------------------------------------------------------------------------
-// Bandcamp
-// ---------------------------------------------------------------------------
-
-test('bandcamp: parses release links, dedupes and derives artist', (t) => {
-    const hits = parseBandcampResults(fixtures('bandcamp-results.html'), 10)
-
-    t.is(hits.length, 3)
-    t.is(hits[0].title, 'Cross')
-    t.is(hits[0].artist, 'Justice')
-    t.is(hits[0].kind, 'album')
-    t.is(hits[0].url, 'https://justice.bandcamp.com/album/cross')
-    t.is(hits[1].title, 'Blue Jeans')
-    t.is(hits[1].artist, 'Synapson')
-    t.is(hits[2].title, 'd.A.N.C.E.')
-    t.is(hits[2].kind, 'track')
-    t.is(hits[2].url, 'https://justice.bandcamp.com/track/d.A.N.C.E.')
-})
-
-test('bandcamp: ignores nav, tags, homepages and non-release URLs', (t) => {
-    const html = fixtures('bandcamp-results.html')
-    const hits = parseBandcampResults(html, 10)
-    t.true(hits.length > 0)
-    for (const h of hits) {
-        t.false(h.url.includes('bandcamp.com/discover'), 'no nav links')
-        t.false(h.url.includes('bandcamp.com/tag/'), 'no tag links')
-        t.false(h.url === 'https://justice.bandcamp.com/', 'no artist homepages')
-        t.false(h.url.endsWith('/album'), 'no bare kind paths')
-    }
-})
-
-test('bandcamp: respects maxResults', (t) => {
-    const hits = parseBandcampResults(fixtures('bandcamp-results.html'), 2)
-    t.is(hits.length, 2)
-})
-
-test('bandcamp: challenge page yields no hits', (t) => {
-    const hits = parseBandcampResults(fixtures('bandcamp-challenge.html'), 10)
-    t.is(hits.length, 0)
-})
-
-test('bandcamp: empty page yields no hits', (t) => {
-    t.is(parseBandcampResults(fixtures('empty.html'), 10).length, 0)
-})
-
-test('bandcamp: maps bandcamp-fetch results (albums+tracks only, deduped)', (t) => {
-    const hits = mapLibraryHits({
-        items: [
-            {
-                type: 'album',
-                name: 'Random Access Memories',
-                url: 'https://daftpunk.bandcamp.com/album/random-access-memories',
-                artist: 'Daft Punk',
-            },
-            { type: 'artist', name: 'Daft Punk', url: 'https://daftpunk.bandcamp.com' },
-            { type: 'label', name: 'Columbia', url: 'https://columbia.bandcamp.com' },
-            {
-                type: 'track',
-                name: 'Get Lucky',
-                url: 'https://daftpunk.bandcamp.com/track/get-lucky',
-                artist: 'Daft Punk',
-                album: 'Random Access Memories',
-            },
-            // duplicate of the first album (e.g. repeated across pages)
-            {
-                type: 'album',
-                name: 'Random Access Memories',
-                url: 'https://daftpunk.bandcamp.com/album/random-access-memories',
-                artist: 'Daft Punk',
-            },
-        ],
-        totalPages: 1,
-    }, 10)
-
-    t.is(hits.length, 2)
-    t.is(hits[0].title, 'Random Access Memories')
-    t.is(hits[0].artist, 'Daft Punk')
-    t.is(hits[0].kind, 'album')
-    t.is(hits[0].url, 'https://daftpunk.bandcamp.com/album/random-access-memories')
-    t.is(hits[1].title, 'Get Lucky')
-    t.is(hits[1].kind, 'track')
-})
-
-test('bandcamp: library mapping respects maxResults and skips url-less items', (t) => {
-    const hits = mapLibraryHits({
-        items: [
-            { type: 'album', name: 'A', url: 'https://a.bandcamp.com/album/a' },
-            { type: 'album', name: 'B', url: 'https://b.bandcamp.com/album/b' },
-            { type: 'track', name: 'NoUrl', url: '   ' },
-        ],
-        totalPages: 1,
-    }, 1)
-
-    t.is(hits.length, 1)
-    t.is(hits[0].title, 'A')
-})
 
 // ---------------------------------------------------------------------------
 // Amazon
@@ -190,73 +94,6 @@ test('amazon: respects maxResults', (t) => {
 
 test('amazon: empty page yields no hits', (t) => {
     t.is(parseAmazonResults(fixtures('empty.html'), 'https://www.amazon.com', 10).length, 0)
-})
-
-// ---------------------------------------------------------------------------
-// Beatport
-// ---------------------------------------------------------------------------
-
-test('beatport: parses __NEXT_DATA__ results with relative URLs and prices', (t) => {
-    const hits = parseBeatportResults(fixtures('beatport-nextdata.html'), 10)
-
-    t.is(hits.length, 3)
-    t.is(hits[0].title, 'Random Access Memories')
-    t.is(hits[0].artist, 'Daft Punk')
-    t.is(hits[0].price, '$12.99')
-    t.is(hits[0].kind, 'release')
-    t.is(hits[0].url, 'https://www.beatport.com/release/daft-punk/random-access-memories/123456')
-    t.is(hits[1].price, '$1.29')
-    t.is(hits[1].kind, 'track')
-    t.is(hits[2].price, undefined)
-})
-
-test('beatport: parses dehydrated-state results (releases, tracks, artists; reconstructed URLs)', (t) => {
-    const hits = parseBeatportResults(fixtures('beatport-dehydrated.html'), 10)
-
-    t.is(hits.length, 4)
-    t.is(hits[0].title, 'Discovery')
-    t.is(hits[0].artist, 'Daft Punk')
-    t.is(hits[0].price, '$1.49')
-    t.is(hits[0].kind, 'release')
-    t.is(hits[0].url, 'https://www.beatport.com/release/discovery/1835582')
-    t.is(hits[1].price, '$12.99')
-    t.is(hits[1].url, 'https://www.beatport.com/release/discovery-20th-anniversary-edition/1100001')
-    t.is(hits[2].title, 'One More Time')
-    t.is(hits[2].kind, 'track')
-    t.is(hits[2].price, '$1.29')
-    t.is(hits[2].url, 'https://www.beatport.com/track/one-more-time/6014288')
-    t.is(hits[3].title, 'Daft Punk')
-    t.is(hits[3].kind, 'artist')
-    t.is(hits[3].url, 'https://www.beatport.com/artist/daft-punk/3547')
-})
-
-test('beatport: empty dehydrated sections fall through to anchor harvest', (t) => {
-    const html = `<html><body>
-      <script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"dehydratedState":{"queries":[{"state":{"data":{"releases":{"data":[]},"tracks":{"data":[]}}}}]}}}</script>
-      <a href="/release/daft-punk/random-access-memories/999">Random Access Memories</a>
-    </body></html>`
-    const hits = parseBeatportResults(html, 10)
-
-    t.is(hits.length, 1)
-    t.is(hits[0].title, 'Random Access Memories')
-    t.is(hits[0].kind, 'release')
-})
-
-test('beatport: falls back to anchor harvest without __NEXT_DATA__', (t) => {
-    const hits = parseBeatportResults(fixtures('beatport-anchors.html'), 10)
-
-    t.is(hits.length, 4)
-    t.is(hits[0].title, 'Random Access Memories')
-    t.is(hits[0].kind, 'release')
-    t.is(hits[1].title, 'Get Lucky')
-    t.is(hits[2].title, 'Daft Punk')
-    t.is(hits[2].kind, 'artist')
-    t.is(hits[2].artist, 'Daft Punk')
-    t.true(hits[3].url.startsWith('https://www.beatport.com/en/release/'), 'locale-prefixed URL kept')
-})
-
-test('beatport: empty page yields no hits', (t) => {
-    t.is(parseBeatportResults(fixtures('empty.html'), 10).length, 0)
 })
 
 // ---------------------------------------------------------------------------
@@ -542,6 +379,80 @@ test('formatMusicSearch: shows formats, lossless first, unconfirmed marked', (t)
     t.true(text.indexOf('Lossless') < text.indexOf('Lossy'), 'lossless hit listed first')
     t.true(text.includes('Lossless [FLAC, MP3]'))
     t.true(text.includes('Unknown [format not confirmed]'))
+})
+
+// ---------------------------------------------------------------------------
+// SearXNG fallback
+// ---------------------------------------------------------------------------
+
+const searxngFixtureResults = [
+    { url: 'https://dramab.bandcamp.com/track/shaolin-style-prod-flipmode', title: 'Shaolin Style (Prod. FlipMode) | Drama B', content: 'by Drama B' },
+    { url: 'https://www.beatport.com/track/heavenbound/31249685', title: 'Tritonal, RYVM - Heavenbound', content: '' },
+    { url: 'https://www.beatport.com/release/heavenbound/7440353', title: 'Heavenbound [Enhanced Recordings]', content: '' },
+    { url: 'https://www.amazon.com/dp/B000145704', title: 'Random Access Memories', content: '' },
+    // Non-purchasable / non-store results must be dropped:
+    { url: 'https://www.beatport.com/artist/tritonal/75268', title: 'Tritonal on Beatport', content: '' },
+    { url: 'https://www.beatport.com/search?q=tritonal', title: 'tritonal - Beatport', content: '' },
+    { url: 'https://dramab.bandcamp.com/', title: 'Drama B', content: '' },
+    { url: 'https://www.youtube.com/watch?v=x', title: 'Video', content: '' },
+    { url: 'https://dramab.bandcamp.com/track/shaolin-style-prod-flipmode?from=search', title: 'Duplicate', content: '' },
+    { url: 'not a url', title: 'Broken', content: '' },
+    { title: 'No URL', content: '' },
+]
+
+test('searxng: maps only store release/track/product URLs, dedupes, derives kind', (t) => {
+    const hits = mapSearXNGResults(searxngFixtureResults, 10)
+    t.is(hits.length, 4)
+    t.is(hits[0].title, 'Shaolin Style (Prod. FlipMode) | Drama B')
+    t.is(hits[0].artist, 'Dramab')
+    t.is(hits[0].kind, 'track')
+    t.is(hits[1].kind, 'track')
+    t.is(hits[2].kind, 'release')
+    t.deepEqual(hits[3].formats, ['MP3'])
+})
+
+test('registry: SearXNG is the first primary source, no fallbacks configured', (t) => {
+    t.deepEqual(getPrimarySources().map((s) => s.id), ['searxng', 'amazon'])
+    t.deepEqual(getFallbackSources(), [])
+})
+
+test('searxng: respects maxResults', (t) => {
+    t.is(mapSearXNGResults(searxngFixtureResults, 2).length, 2)
+})
+
+const searxngConfig = (): AetheriumConfig => ({
+    ...testConfig(),
+    search: { ...testConfig().search, host: 'https://search.example.invalid' },
+})
+
+test('searxng: unconfigured host is unavailable, not empty', async (t) => {
+    const cfg = { ...searxngConfig(), search: { ...searxngConfig().search, host: '' } }
+    const out = await searchSearXNG('x', cfg, noSignal)
+    t.is(out.status, 'unavailable')
+})
+
+test('searxng: fetch failure is unavailable, zero results is empty', async (t) => {
+    const cfg = searxngConfig()
+    const failed = await searchSearXNG('x', cfg, noSignal, async () => { throw new Error('boom') })
+    t.is(failed.status, 'unavailable')
+    const empty = await searchSearXNG('x', cfg, noSignal, async () => ({ results: [] }))
+    t.is(empty.status, 'empty')
+    const noArray = await searchSearXNG('x', cfg, noSignal, async () => ({}))
+    t.is(noArray.status, 'unavailable')
+})
+
+test('searxng: search sends only q and format (no engines/categories)', async (t) => {
+    let seenUrl = ''
+    const out = await searchSearXNG('tritonal', searxngConfig(), noSignal, async (url) => {
+        seenUrl = url
+        return { results: [] }
+    })
+    t.is(out.status, 'empty')
+    const params = new URL(seenUrl).searchParams
+    t.is(params.get('q'), 'tritonal')
+    t.is(params.get('format'), 'json')
+    t.false(params.has('engines'))
+    t.false(params.has('categories'))
 })
 
 test('formatMusicSearch: all sources unavailable is an error', (t) => {
