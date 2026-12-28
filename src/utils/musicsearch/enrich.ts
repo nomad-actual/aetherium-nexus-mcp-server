@@ -4,14 +4,8 @@ import { extractFormats } from './formats.ts'
 import { parseDocument } from './dom.ts'
 import type { MusicHit } from './types.ts'
 
-/**
- * Release-page enrichment for hits discovered by other means (today:
- * the SearXNG source). The direct Bandcamp/Beatport search sources were
- * removed — their /search pages block datacenter IPs — but the release
- * pages themselves still confirm price and download formats, so those
- * parsers live here. All enrichment is best-effort: a failed fetch
- * leaves the hit untouched, so formats stay unconfirmed, never guessed.
- */
+// Release-page enrichment for SearXNG-discovered hits: confirms price
+// and download formats. Best-effort; failures leave hits untouched.
 
 type ReleasePageFetcher = (url: string, signal: AbortSignal) => Promise<string>
 
@@ -19,24 +13,21 @@ type ReleasePageFetcher = (url: string, signal: AbortSignal) => Promise<string>
 // Bandcamp
 // ---------------------------------------------------------------------------
 
-const defaultBandcampReleasePageFetcher =
+const defaultReleasePageFetcher =
+    (store: string) =>
     (config: AetheriumConfig): ReleasePageFetcher =>
     async (url, signal) => {
         const fetched = await fetchSearchPage(url, config, signal)
-        if (fetched.status >= 400) throw new Error(`Bandcamp returned HTTP ${fetched.status}`)
+        if (fetched.status >= 400) throw new Error(`${store} returned HTTP ${fetched.status}`)
         return fetched.html
     }
 
-/**
- * Confirm download formats (and price, when the search path lacked it) by
- * opening each release page. Hits are fetched in parallel under the
- * caller's signal.
- */
+// Confirm formats and price by opening each release page, in parallel.
 export async function enrichBandcampHits(
     hits: MusicHit[],
     config: AetheriumConfig,
     signal: AbortSignal,
-    fetchPage: ReleasePageFetcher = defaultBandcampReleasePageFetcher(config),
+    fetchPage: ReleasePageFetcher = defaultReleasePageFetcher('Bandcamp')(config),
 ): Promise<MusicHit[]> {
     return Promise.all(
         hits.map(async (hit) => {
@@ -54,11 +45,7 @@ export async function enrichBandcampHits(
     )
 }
 
-/**
- * Parse a Bandcamp release page for the download formats it offers and the
- * first price shown in the buy/download area. Returns only what the page
- * actually shows: no formats found means unconfirmed, not MP3.
- */
+// Formats and first price from a Bandcamp release page's buy/download area.
 /** First price in the buy/download area: "$10.00" or "12 SEK" style. */
 function priceFromText(text: string): string | undefined {
     const dollars = /\$\s?\d+(?:\.\d{1,2})?/.exec(text)
@@ -95,23 +82,12 @@ export function parseBandcampReleasePage(html: string): { formats?: string[]; pr
 // Beatport
 // ---------------------------------------------------------------------------
 
-const defaultBeatportReleasePageFetcher =
-    (config: AetheriumConfig): ReleasePageFetcher =>
-    async (url, signal) => {
-        const fetched = await fetchSearchPage(url, config, signal)
-        if (fetched.status >= 400) throw new Error(`Beatport returned HTTP ${fetched.status}`)
-        return fetched.html
-    }
-
-/**
- * Confirm download formats by opening each release/track page. Hits are
- * fetched in parallel under the caller's signal.
- */
+// Confirm formats by opening each release/track page, in parallel.
 export async function enrichBeatportHits(
     hits: MusicHit[],
     config: AetheriumConfig,
     signal: AbortSignal,
-    fetchPage: ReleasePageFetcher = defaultBeatportReleasePageFetcher(config),
+    fetchPage: ReleasePageFetcher = defaultReleasePageFetcher('Beatport')(config),
 ): Promise<MusicHit[]> {
     return Promise.all(
         hits.map(async (hit) => {
@@ -125,12 +101,7 @@ export async function enrichBeatportHits(
     )
 }
 
-/**
- * Parse a Beatport release/track page for the download formats it offers.
- * Looks first in the __NEXT_DATA__ payload (downloadFormats / formats
- * arrays), then in download/format DOM areas. Returns undefined when the
- * page shows no formats — never guessed.
- */
+// Formats from a Beatport page's __NEXT_DATA__ payload, else DOM areas.
 export function parseBeatportFormats(html: string): string[] | undefined {
     const m = /<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html)
     if (m) {

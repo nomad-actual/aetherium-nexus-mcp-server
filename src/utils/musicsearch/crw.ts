@@ -2,25 +2,15 @@ import { fetch as undiciFetch } from 'undici'
 
 import type { AetheriumConfig } from '../../types.ts'
 import { getApiDispatcher, wrapBodyWithSizeLimit } from '../webscraper/dispatcher.ts'
+import { readErrorBodySnippet } from '../webscraper/CrwScraper.ts'
 import { assertFetchableUrl } from '../webscraper/ssrf.ts'
 import { stripUrlUserinfo } from '../url.ts'
 import { errorMessage } from './dom.ts'
 import type { FetchedHtml } from './http.ts'
 import logger from '../logger.ts'
 
-/**
- * Music-specific CRW (Firecrawl-compatible) scraper.
- *
- * Renders a store page in CRW's browser and returns the RAW HTML —
- * the music sources parse the DOM directly, so the markdown/readability
- * transformation the website-scraper's CrwScraper applies would destroy the
- * result markup (script tags, price spans, result anchors).
- *
- * CRW fetches from its own network, which is why it often succeeds where a
- * direct fetch from this host is challenged (datacenter IPs). It is the
- * escalation path in fetchSearchPage (http.ts), not the primary one: the
- * direct fetch is free and keeps the query off a third-party service.
- */
+// CRW (Firecrawl-compatible) fetch returning raw HTML for the music
+// sources, which parse the DOM directly. Escalation path only.
 
 /** True when a CRW host is configured (SCRAPER_CRW_HOST). */
 export function crwConfigured(config: AetheriumConfig): boolean {
@@ -44,41 +34,13 @@ type CrwScrapeResponse = {
 }
 
 /**
- * Best-effort read of at most `limit` bytes of a response body, for logging.
- * Never throws: an error body must not break the fetch.
- */
-async function readErrorBodySnippet(
-    body: ReadableStream<Uint8Array>,
-    limit: number,
-): Promise<string> {
-    const chunks: Uint8Array[] = []
-    let received = 0
-    try {
-        const reader = body.getReader()
-        while (true) {
-            const { done, value } = await reader.read()
-            if (done) break
-            chunks.push(value)
-            received += value.byteLength
-            if (received >= limit) {
-                await reader.cancel()
-                break
-            }
-        }
-    } catch {
-        // Keep whatever was read so far.
-    }
-    return Buffer.concat(chunks).toString('utf8').slice(0, limit)
-}
-
-/**
  * Fetch the raw HTML of `url` rendered by CRW.
  *
  * Throws Error (human-readable reason) on any failure — not configured, SSRF
  * refusal, network error, CRW error, or an empty payload. Callers map
  * failures to an 'unavailable' outcome.
  */
-export async function fetchHtmlViaCrew(
+export async function fetchHtmlViaCrw(
     url: string,
     config: AetheriumConfig,
     signal: AbortSignal,
@@ -96,7 +58,7 @@ export async function fetchHtmlViaCrew(
     const safeUrl = stripUrlUserinfo(url)
 
     const endpoint = `${host.replace(/\/+$/, '')}/v1/scrape`
-    logger.debug({ url }, `[MusicCrew] Scrape request via ${endpoint}`)
+    logger.debug({ url }, `[MusicCrw] Scrape request via ${endpoint}`)
 
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`
@@ -179,7 +141,7 @@ export async function fetchHtmlViaCrew(
     }
 
     if (json.data.warnings?.length) {
-        logger.warn({ url }, `[MusicCrew] Warnings from CRW: ${json.data.warnings.join('; ')}`)
+        logger.warn({ url }, `[MusicCrw] Warnings from CRW: ${json.data.warnings.join('; ')}`)
     }
 
     const html = (json.data.rawHtml || json.data.html || '').trim()

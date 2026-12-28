@@ -13,7 +13,7 @@ import { stripUrlUserinfo } from '../url.ts'
  * Never throws: an error body must not break the scrape, and a slow-drip body
  * is bounded by the api dispatcher's bodyTimeout.
  */
-async function readErrorBodySnippet(
+export async function readErrorBodySnippet(
     body: ReadableStream<Uint8Array>,
     limit: number,
 ): Promise<string> {

@@ -7,22 +7,9 @@ import { dedupeBy, errorMessage, prettifySlug } from '../dom.ts'
 import type { IMusicSource, MusicHit, MusicSourceOutcome } from '../types.ts'
 import { enrichBandcampHits, enrichBeatportHits } from '../enrich.ts'
 
-/**
- * SearXNG primary source.
- *
- * The direct store search sources were removed: Bandcamp and Beatport
- * gate their /search pages behind bot challenges from datacenter IPs.
- * This source asks SearXNG (the same backend as the web-search tool)
- * instead, then keeps only results that link to a purchasable release
- * or track page on a store. It names no engines and sends no categories:
- * the SearXNG instance's own config chooses which engines answer, so a
- * single engine being CAPTCHA-blocked or disabled does not sink the search.
- *
- * The SearXNG `title`/`content` fields are the hit data here (unlike
- * web-search, which discards them before scraping): the title becomes the
- * hit title, and hits are then enriched against the release page to
- * confirm price and download formats — best-effort, never guessed.
- */
+// SearXNG primary source. Asks SearXNG (no engines/categories named;
+// the instance config chooses) and keeps only store release/track URLs.
+// Hits are enriched against the release page for price and formats.
 export const searxng: IMusicSource = {
     id: 'searxng',
     name: 'Web Search (SearXNG)',

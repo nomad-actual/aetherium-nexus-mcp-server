@@ -3,7 +3,7 @@ import { fetch as undiciFetch } from 'undici'
 import type { AetheriumConfig } from '../../types.ts'
 import { getScrapeDispatcher } from '../webscraper/dispatcher.ts'
 import { assertFetchableUrl, getSsrfRefusalReason } from '../webscraper/ssrf.ts'
-import { crwConfigured, fetchHtmlViaCrew } from './crew.ts'
+import { crwConfigured, fetchHtmlViaCrw } from './crw.ts'
 import { errorMessage } from './dom.ts'
 import logger from '../logger.ts'
 
@@ -25,21 +25,9 @@ export type FetchedHtml = {
     html: string
 }
 
-/**
- * Fetch a single HTML document from a public store.
- *
- * Uses the shared SSRF-safe scrape dispatcher: the validated address is
- * pinned at connect time (no DNS rebinding), the response body is capped at
- * config.scraper.maxBytes at the dispatcher level (no slow-drip OOM), and
- * socket timeouts come from the scraper config.
- *
- * The body is always read — even for 4xx/5xx — because bot-detection
- * responses (Cloudflare challenges, Amazon "sorry" pages) arrive as
- * perfectly valid HTML bodies that the sources must inspect.
- *
- * Throws on network failure, SSRF refusal, timeout/abort, or an oversized
- * body. Sources catch these and report 'unavailable'.
- */
+// Fetch one HTML document via the SSRF-safe dispatcher. The body is
+// always read, even for 4xx/5xx: bot-detection pages are valid HTML
+// that callers must inspect.
 export async function fetchHtml(url: string, signal: AbortSignal): Promise<FetchedHtml> {
     assertFetchableUrl(url)
 
@@ -66,14 +54,14 @@ export async function fetchHtml(url: string, signal: AbortSignal): Promise<Fetch
 
 export type SearchPageFetch = FetchedHtml & {
     /** Which path produced the document. */
-    via: 'direct' | 'crew'
+    via: 'direct' | 'crw'
     /** Set when a CRW fallback was attempted but failed (the direct result is returned instead). */
-    crewError?: string
+    crwError?: string
 }
 
 export type SearchPageFetchers = {
     direct?: (url: string, signal: AbortSignal) => Promise<FetchedHtml>
-    crew?: (url: string, config: AetheriumConfig, signal: AbortSignal) => Promise<FetchedHtml>
+    crw?: (url: string, config: AetheriumConfig, signal: AbortSignal) => Promise<FetchedHtml>
 }
 
 // Generic bot-block markers shared across the stores (Cloudflare, Fastly,
@@ -99,19 +87,11 @@ export function looksBlocked(status: number, html: string): boolean {
 }
 
 /** Suffix for 'unavailable' reasons when the CRW fallback was also attempted. */
-export function crewNote(crewError: string | undefined): string {
-    return crewError ? ` The CRW fallback was also attempted and failed: ${crewError}.` : ''
+export function crwNote(crwError: string | undefined): string {
+    return crwError ? ` The CRW fallback was also attempted and failed: ${crwError}.` : ''
 }
 
-/**
- * Fetch a store page: direct fetch first; when the direct attempt is
- * a network failure or looks like a bot-block, escalate to the music CRW
- * scraper (rendered from CRW's own network). A genuine results page — even
- * one with zero matches — is never re-fetched through CRW, and the returned
- * document is always the one the sources' own challenge detection will judge.
- *
- * `fetchers` is injectable for tests.
- */
+// Direct fetch first; escalate to CRW only on failure or a bot-block.
 export async function fetchSearchPage(
     url: string,
     config: AetheriumConfig,
@@ -119,7 +99,7 @@ export async function fetchSearchPage(
     fetchers: SearchPageFetchers = {},
 ): Promise<SearchPageFetch> {
     const direct = fetchers.direct ?? fetchHtml
-    const crew = fetchers.crew ?? fetchHtmlViaCrew
+    const crw = fetchers.crw ?? fetchHtmlViaCrw
 
     let directResult: FetchedHtml | null = null
     let directError: string | null = null
@@ -135,14 +115,14 @@ export async function fetchSearchPage(
 
     if (crwConfigured(config)) {
         try {
-            const crewResult = await crew(url, config, signal)
+            const crwResult = await crw(url, config, signal)
             logger.info({ url }, '[MusicSearch] Search page fetched via CRW after a blocked/failed direct fetch')
-            return { ...crewResult, via: 'crew' }
+            return { ...crwResult, via: 'crw' }
         } catch (err) {
             const reason = getSsrfRefusalReason(err) ?? errorMessage(err)
             logger.warn({ url, reason }, '[MusicSearch] CRW fallback failed')
             if (directResult) {
-                return { ...directResult, via: 'direct', crewError: reason }
+                return { ...directResult, via: 'direct', crwError: reason }
             }
             throw new Error(
                 directError

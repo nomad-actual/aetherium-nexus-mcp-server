@@ -1,8 +1,5 @@
 import test from 'ava'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.d.ts'
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-
 import { getConfig } from '../../config.ts'
 import type { AetheriumConfig } from '../../../types.ts'
 import { enrichBandcampHits, enrichBeatportHits, parseBandcampReleasePage, parseBeatportFormats } from '../enrich.ts'
@@ -13,14 +10,15 @@ import { extractFormats, hasLossless, sortLosslessFirst } from '../formats.ts'
 import { runMusicSearch, formatMusicSearch } from '../../../tools/musicsearch.ts'
 import type { IMusicSource, MusicSourceOutcome } from '../types.ts'
 
-const fixtures = (name: string): string =>
-    readFileSync(fileURLToPath(new URL(`fixtures/${name}`, import.meta.url)), 'utf8')
-
 // Only the music section matters for the orchestration tests.
 function testConfig(overrides: { music?: Partial<AetheriumConfig['music']> } = {}): AetheriumConfig {
     const base = getConfig()
     return { ...base, music: { ...base.music, ...overrides.music } }
 }
+
+const AMAZON_RESULTS_HTML = '<!DOCTYPE html>\n<html>\n<head><title>amazon.com : daft punk : digital music</title></head>\n<body>\n  <div class="s-main-slot s-result-list">\n    <div data-asin="B000145704" class="s-result-item">\n      <a class="a-link-normal" href="/dp/B000145704?ref=sr_1_1">\n        <img alt="Random Access Memories (Daft Punk)">\n      </a>\n      <h2><a class="a-link-normal" href="/dp/B000145704?ref=sr_1_1"><span>Random Access Memories</span></a></h2>\n      <div class="a-row a-size-base a-color-secondary"><span>by</span> <span>Daft Punk</span></div>\n      <span class="a-price"><span class="a-offscreen">$12.99</span></span>\n    </div>\n    <div data-asin="B00000W5J0" class="s-result-item">\n      <h2><a class="a-link-normal" href="/dp/B00000W5J0?ref=sr_1_2"><span>Homework</span></a></h2>\n      <span class="a-price"><span class="a-offscreen">$9.99</span></span>\n    </div>\n    <!-- duplicate asin block (same product path, different ref param), must be deduped -->\n    <div data-asin="B00000W5J0" class="s-result-item">\n      <h2><a class="a-link-normal" href="/dp/B00000W5J0?ref=sr_1_2_dupe"><span>Homework</span></a></h2>\n    </div>\n    <div data-asin="B000XYZ999" class="s-result-item">\n      <!-- newer link format: ref/dib tracking in the path -->\n      <h2><a class="a-link-normal" href="/dp/B000XYZ999/ref=sr_1_3?dib=abc123"><span>Get Lucky (Single)</span></a></h2>\n      <span class="a-price aokn-aocx"><span class="a-offscreen">$1.29</span></span>\n    </div>\n    <!-- noise: widget with data-asin but no product link -->\n    <div data-asin="B0NOISE111"><span>no product link here</span></div>\n  </div>\n</body>\n</html>\n'
+const BANDCAMP_RELEASE_HTML = '<!DOCTYPE html>\n<html>\n<head><title>Random Access Memories, by Daft Punk</title></head>\n<body>\n  <div id="buyPanel">\n    <div class="padded">\n      <div class="title">Digital Album</div>\n      <div class="price">$10.00</div>\n      <div id="download_options">\n        <span>Download in:</span>\n        <ul>\n          <li>MP3 320</li>\n          <li>FLAC</li>\n          <li>ALAC</li>\n          <li>WAV</li>\n          <li>OGG Vorbis</li>\n        </ul>\n      </div>\n    </div>\n  </div>\n  <div class="bio">A description mentioning MP3 in prose should not count alone.</div>\n</body>\n</html>\n'
+const BEATPORT_RELEASE_HTML = '<!DOCTYPE html>\n<html>\n<head><title>Release - Beatport</title></head>\n<body>\n  <script id="__NEXT_DATA__" type="application/json">\n  {\n    "props": {\n      "pageProps": {\n        "release": {\n          "id": 123456,\n          "name": "Some Release",\n          "downloadFormats": [\n            { "id": 1, "name": "WAV" },\n            { "id": 2, "name": "AIFF" },\n            { "id": 3, "name": "MP3" }\n          ]\n        }\n      }\n    }\n  }\n  </script>\n</body>\n</html>\n'
 
 function stubSource(
     id: string,
@@ -47,19 +45,19 @@ function textOf(r: CallToolResult): string {
 // ---------------------------------------------------------------------------
 
 test('amazon: real bot-detection page is detected', (t) => {
-    const reason = amazonBlockReason(200, fixtures('amazon-error.html'))
+    const reason = amazonBlockReason(200, '<title>Sorry! Something went wrong!</title>')
     t.truthy(reason)
     t.true(/bot-detection/i.test(reason!))
 })
 
 test('amazon: Akamai interstitial PoW challenge is detected (not a false empty)', (t) => {
-    const reason = amazonBlockReason(200, fixtures('amazon-interstitial.html'))
+    const reason = amazonBlockReason(200, '<script>triggerInterstitialChallenge()</script>')
     t.truthy(reason)
     t.true(/interstitial/i.test(reason ?? ''))
 })
 
 test('amazon: captcha page is detected', (t) => {
-    const reason = amazonBlockReason(200, fixtures('amazon-captcha.html'))
+    const reason = amazonBlockReason(200, '<title>Captcha</title><p>contact api-services-support@amazon.com</p>')
     t.truthy(reason)
     t.true(/CAPTCHA/i.test(reason!))
 })
@@ -71,7 +69,7 @@ test('amazon: 403/503 are detected', (t) => {
 })
 
 test('amazon: parses items with price, dedupes and skips linkless widgets', (t) => {
-    const hits = parseAmazonResults(fixtures('amazon-results.html'), 'https://www.amazon.com', 10)
+    const hits = parseAmazonResults(AMAZON_RESULTS_HTML, 'https://www.amazon.com', 10)
 
     t.is(hits.length, 3)
     t.is(hits[0].title, 'Random Access Memories')
@@ -88,12 +86,12 @@ test('amazon: parses items with price, dedupes and skips linkless widgets', (t) 
 })
 
 test('amazon: respects maxResults', (t) => {
-    const hits = parseAmazonResults(fixtures('amazon-results.html'), 'https://www.amazon.com', 1)
+    const hits = parseAmazonResults(AMAZON_RESULTS_HTML, 'https://www.amazon.com', 1)
     t.is(hits.length, 1)
 })
 
 test('amazon: empty page yields no hits', (t) => {
-    t.is(parseAmazonResults(fixtures('empty.html'), 'https://www.amazon.com', 10).length, 0)
+    t.is(parseAmazonResults('<html><body></body></html>', 'https://www.amazon.com', 10).length, 0)
 })
 
 // ---------------------------------------------------------------------------
@@ -307,7 +305,7 @@ test('formats: extractFormats recognises known formats in display order', (t) =>
 })
 
 test('bandcamp: release page confirms formats and price from the buy panel', (t) => {
-    t.deepEqual(parseBandcampReleasePage(fixtures('bandcamp-release.html')), {
+    t.deepEqual(parseBandcampReleasePage(BANDCAMP_RELEASE_HTML), {
         formats: ['FLAC', 'ALAC', 'WAV', 'MP3', 'OGG'],
         price: '$10.00',
     })
@@ -321,7 +319,7 @@ test('bandcamp: release page confirms currency-code prices', (t) => {
 })
 
 test('bandcamp: release page without download info stays unconfirmed', (t) => {
-    t.deepEqual(parseBandcampReleasePage(fixtures('empty.html')), {})
+    t.deepEqual(parseBandcampReleasePage('<html><body></body></html>'), {})
 })
 
 test('bandcamp: enrichment attaches confirmed formats, failures leave hits untouched', async (t) => {
@@ -334,7 +332,7 @@ test('bandcamp: enrichment attaches confirmed formats, failures leave hits untou
         noSignal,
         async (url) => {
             if (url.includes('broken')) throw new Error('boom')
-            return fixtures('bandcamp-release.html')
+            return BANDCAMP_RELEASE_HTML
         },
     )
     t.deepEqual(hits[0].formats, ['FLAC', 'ALAC', 'WAV', 'MP3', 'OGG'])
@@ -343,8 +341,8 @@ test('bandcamp: enrichment attaches confirmed formats, failures leave hits untou
 })
 
 test('beatport: release page confirms formats from __NEXT_DATA__', (t) => {
-    t.deepEqual(parseBeatportFormats(fixtures('beatport-release.html')), ['WAV', 'AIFF', 'MP3'])
-    t.is(parseBeatportFormats(fixtures('empty.html')), undefined)
+    t.deepEqual(parseBeatportFormats(BEATPORT_RELEASE_HTML), ['WAV', 'AIFF', 'MP3'])
+    t.is(parseBeatportFormats('<html><body></body></html>'), undefined)
 })
 
 test('beatport: enrichment attaches confirmed formats', async (t) => {
@@ -352,13 +350,13 @@ test('beatport: enrichment attaches confirmed formats', async (t) => {
         [{ title: 'Some Release', url: 'https://www.beatport.com/release/some-release/123456' }],
         testConfig(),
         noSignal,
-        async () => fixtures('beatport-release.html'),
+        async () => BEATPORT_RELEASE_HTML,
     )
     t.deepEqual(hits[0].formats, ['WAV', 'AIFF', 'MP3'])
 })
 
 test('amazon: digital-music hits are MP3 only', (t) => {
-    const hits = parseAmazonResults(fixtures('amazon-results.html'), 'https://www.amazon.com', 10)
+    const hits = parseAmazonResults(AMAZON_RESULTS_HTML, 'https://www.amazon.com', 10)
     t.true(hits.length > 0)
     t.true(hits.every((h) => h.formats?.join(',') === 'MP3'))
 })

@@ -1,5 +1,5 @@
 import type { AetheriumConfig } from '../../../types.ts'
-import { crewNote, fetchSearchPage } from '../http.ts'
+import { crwNote, fetchSearchPage } from '../http.ts'
 import { cleanText, dedupeBy, errorMessage, parseDocument } from '../dom.ts'
 import { getSsrfRefusalReason } from '../../webscraper/ssrf.ts'
 import logger from '../../logger.ts'
@@ -28,12 +28,12 @@ export const amazon: IMusicSource = {
 
         let status: number
         let html: string
-        let crewError: string | undefined
+        let crwError: string | undefined
         try {
             const fetched = await fetchSearchPage(url.toString(), config, signal)
             status = fetched.status
             html = fetched.html
-            crewError = fetched.crewError
+            crwError = fetched.crwError
         } catch (err) {
             const refusal = getSsrfRefusalReason(err)
             const reason = refusal ?? errorMessage(err)
@@ -43,7 +43,7 @@ export const amazon: IMusicSource = {
 
         const blockReason = amazonBlockReason(status, html)
         if (blockReason) {
-            return { source: this.id, status: 'unavailable', reason: blockReason + crewNote(crewError) }
+            return { source: this.id, status: 'unavailable', reason: blockReason + crwNote(crwError) }
         }
 
         const hits = parseAmazonResults(html, host, config.music.maxResults)
