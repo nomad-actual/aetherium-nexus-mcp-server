@@ -67,7 +67,6 @@ test('fetchSearchPage: real page returns via direct, crew not called', async (t)
         'https://bandcamp.com/search',
         testConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } }),
         noSignal,
-        undefined,
         {
             direct: async () => ({ status: 200, html: REAL_HTML }),
             crew: async () => {
@@ -88,7 +87,6 @@ test('fetchSearchPage: empty results page is NOT escalated to crew', async (t) =
         'https://bandcamp.com/search',
         testConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } }),
         noSignal,
-        undefined,
         {
             direct: async () => ({ status: 200, html: '<html><body>no results</body></html>' }),
             crew: async () => {
@@ -106,7 +104,6 @@ test('fetchSearchPage: challenge page escalates to crew', async (t) => {
         'https://www.beatport.com/search',
         testConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } }),
         noSignal,
-        undefined,
         {
             direct: async () => ({ status: 200, html: CHALLENGE_HTML }),
             crew: async () => ({ status: 200, html: CREW_HTML }),
@@ -122,7 +119,6 @@ test('fetchSearchPage: unconfigured crew keeps the challenge for source detectio
         'https://bandcamp.com/search',
         testConfig({ scraper: { crw: { host: '' } } }),
         noSignal,
-        undefined,
         {
             direct: async () => ({ status: 200, html: CHALLENGE_HTML }),
             crew: async () => {
@@ -141,7 +137,6 @@ test('fetchSearchPage: crew failure keeps the direct result and records the erro
         'https://bandcamp.com/search',
         testConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } }),
         noSignal,
-        undefined,
         {
             direct: async () => ({ status: 200, html: CHALLENGE_HTML }),
             crew: async () => {
@@ -159,7 +154,6 @@ test('fetchSearchPage: direct network failure escalates to crew', async (t) => {
         'https://www.amazon.com/s',
         testConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } }),
         noSignal,
-        undefined,
         {
             direct: async () => {
                 throw new Error('connect ECONNREFUSED')
@@ -177,7 +171,6 @@ test('fetchSearchPage: both paths failing throws a combined reason', async (t) =
             'https://www.amazon.com/s',
             testConfig({ scraper: { crw: { host: 'http://127.0.0.1:1' } } }),
             noSignal,
-            undefined,
             {
                 direct: async () => {
                     throw new Error('connect ECONNREFUSED')
@@ -197,7 +190,6 @@ test('fetchSearchPage: direct failure without crew configured rethrows the direc
             'https://www.amazon.com/s',
             testConfig({ scraper: { crw: { host: '' } } }),
             noSignal,
-            undefined,
             {
                 direct: async () => {
                     throw new Error('connect ECONNREFUSED')

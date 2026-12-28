@@ -35,9 +35,9 @@ export type MusicSourceOutcome =
     | { source: string; status: 'unavailable'; reason: string }
 
 /**
- * A place the tool can search for music. Primary sources are the stores the
- * operator buys from; fallback sources are consulted only when every primary
- * source comes back empty (see getFallbackSources in index.ts).
+ * A place the tool can search for music. Primary sources run in parallel
+ * on every call; fallback sources are consulted only when no primary
+ * source returns hits (see getFallbackSources in index.ts).
  *
  * Implementations must never throw — all failures map to an
  * 'unavailable' outcome so one broken source cannot sink the whole search.

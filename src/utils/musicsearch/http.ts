@@ -40,7 +40,7 @@ export type FetchedHtml = {
  * Throws on network failure, SSRF refusal, timeout/abort, or an oversized
  * body. Sources catch these and report 'unavailable'.
  */
-export async function fetchHtml(url: string, signal: AbortSignal, headers?: Record<string, string>): Promise<FetchedHtml> {
+export async function fetchHtml(url: string, signal: AbortSignal): Promise<FetchedHtml> {
     assertFetchableUrl(url)
 
     const u = new URL(url)
@@ -49,7 +49,7 @@ export async function fetchHtml(url: string, signal: AbortSignal, headers?: Reco
     const resp = await undiciFetch(u.toString(), {
         signal,
         redirect: 'follow',
-        headers: { ...BROWSER_HEADERS, ...headers },
+        headers: BROWSER_HEADERS,
         dispatcher: getScrapeDispatcher(u.toString()),
     })
 
@@ -72,7 +72,7 @@ export type SearchPageFetch = FetchedHtml & {
 }
 
 export type SearchPageFetchers = {
-    direct?: (url: string, signal: AbortSignal, headers?: Record<string, string>) => Promise<FetchedHtml>
+    direct?: (url: string, signal: AbortSignal) => Promise<FetchedHtml>
     crew?: (url: string, config: AetheriumConfig, signal: AbortSignal) => Promise<FetchedHtml>
 }
 
@@ -104,7 +104,7 @@ export function crewNote(crewError: string | undefined): string {
 }
 
 /**
- * Fetch a store's search page: direct fetch first; when the direct attempt is
+ * Fetch a store page: direct fetch first; when the direct attempt is
  * a network failure or looks like a bot-block, escalate to the music CRW
  * scraper (rendered from CRW's own network). A genuine results page — even
  * one with zero matches — is never re-fetched through CRW, and the returned
@@ -116,7 +116,6 @@ export async function fetchSearchPage(
     url: string,
     config: AetheriumConfig,
     signal: AbortSignal,
-    headers?: Record<string, string>,
     fetchers: SearchPageFetchers = {},
 ): Promise<SearchPageFetch> {
     const direct = fetchers.direct ?? fetchHtml
@@ -125,7 +124,7 @@ export async function fetchSearchPage(
     let directResult: FetchedHtml | null = null
     let directError: string | null = null
     try {
-        directResult = await direct(url, signal, headers)
+        directResult = await direct(url, signal)
     } catch (err) {
         directError = getSsrfRefusalReason(err) ?? errorMessage(err)
     }

@@ -59,6 +59,14 @@ export async function enrichBandcampHits(
  * first price shown in the buy/download area. Returns only what the page
  * actually shows: no formats found means unconfirmed, not MP3.
  */
+/** First price in the buy/download area: "$10.00" or "12 SEK" style. */
+function priceFromText(text: string): string | undefined {
+    const dollars = /\$\s?\d+(?:\.\d{1,2})?/.exec(text)
+    if (dollars) return dollars[0].replace(/\s/, '')
+    const code = /\b(\d+(?:\.\d{1,2})?)\s*(SEK|EUR|GBP|USD)\b/.exec(text)
+    return code ? `${code[1]} ${code[2]}` : undefined
+}
+
 export function parseBandcampReleasePage(html: string): { formats?: string[]; price?: string } {
     const doc = parseDocument(html)
     const areaText = Array.from(doc.querySelectorAll('[id], [class]'))
@@ -70,10 +78,7 @@ export function parseBandcampReleasePage(html: string): { formats?: string[]; pr
         .join(' ')
 
     const formats = extractFormats(areaText)
-    // Dollar prices first, then "12 SEK"-style currency-code prices.
-    const price =
-        /\$\s?\d+(?:\.\d{1,2})?/.exec(areaText)?.[0]?.replace(/\s/, '') ??
-        (() => { const m = /\b(\d+(?:\.\d{1,2})?)\s*(SEK|EUR|GBP|USD)\b/.exec(areaText); return m ? `${m[1]} ${m[2]}` : undefined })()
+    const price = priceFromText(areaText)
     if (formats.length > 0 || price) return { ...(formats.length ? { formats } : {}), ...(price ? { price } : {}) }
 
     // Fallback: download-format data embedded in page scripts.

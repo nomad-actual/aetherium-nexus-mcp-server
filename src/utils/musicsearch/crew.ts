@@ -11,7 +11,7 @@ import logger from '../logger.ts'
 /**
  * Music-specific CRW (Firecrawl-compatible) scraper.
  *
- * Renders a store's search page in CRW's browser and returns the RAW HTML —
+ * Renders a store page in CRW's browser and returns the RAW HTML —
  * the music sources parse the DOM directly, so the markdown/readability
  * transformation the website-scraper's CrwScraper applies would destroy the
  * result markup (script tags, price spans, result anchors).

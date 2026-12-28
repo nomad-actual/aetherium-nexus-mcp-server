@@ -16,8 +16,7 @@ import { enrichBandcampHits, enrichBeatportHits } from '../enrich.ts'
  * instead, then keeps only results that link to a purchasable release
  * or track page on a store. It names no engines and sends no categories:
  * the SearXNG instance's own config chooses which engines answer, so a
- * single engine
- * being CAPTCHA-blocked or disabled does not sink the search.
+ * single engine being CAPTCHA-blocked or disabled does not sink the search.
  *
  * The SearXNG `title`/`content` fields are the hit data here (unlike
  * web-search, which discards them before scraping): the title becomes the
@@ -36,9 +35,6 @@ type SearXNGResult = {
     url?: unknown
     title?: unknown
 }
-
-/** Fetch and JSON-parse a URL; throws on HTTP error, timeout, or bad JSON. */
-type SearXNGFetcher = (url: string, signal: AbortSignal) => Promise<unknown>
 
 async function defaultFetchJson(url: string, config: AetheriumConfig, signal: AbortSignal): Promise<unknown> {
     // No SSRF pre-check here: SEARCH_HOST is operator config and may be a
@@ -170,12 +166,20 @@ export function mapSearXNGResults(results: SearXNGResult[], maxResults: number):
         const isAmazon = isAmazonProductUrl(url)
         if (!isBandcamp && !isBeatport && !isAmazon) continue
 
-        const hit: MusicHit = { title, url: url.toString() }
+        // Canonicalize Amazon product URLs to /dp/<ASIN> so tracking
+        // ref segments do not defeat dedupe.
+        const hit: MusicHit = {
+            title,
+            url: isAmazon ? `${url.origin}${url.pathname.split('/').slice(0, 3).join('/')}` : url.toString(),
+        }
         const kind = kindFromPath(url)
         if (kind) hit.kind = kind
-        if (isBandcamp && url.hostname.toLowerCase().endsWith('.bandcamp.com')) {
-            const sub = url.hostname.toLowerCase().slice(0, -'.bandcamp.com'.length)
-            if (sub) hit.artist = prettifySlug(sub)
+        if (isBandcamp) {
+            const host = url.hostname.toLowerCase()
+            const artistSlug = host === 'bandcamp.com'
+                ? url.pathname.split('/').filter(Boolean)[0]
+                : host.slice(0, -'.bandcamp.com'.length)
+            if (artistSlug) hit.artist = prettifySlug(artistSlug)
         }
         // Amazon's digital-music department sells MP3 downloads only — a
         // store-level fact, so no release-page fetch is needed.
