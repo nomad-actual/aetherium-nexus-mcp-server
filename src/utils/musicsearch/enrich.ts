@@ -70,7 +70,10 @@ export function parseBandcampReleasePage(html: string): { formats?: string[]; pr
         .join(' ')
 
     const formats = extractFormats(areaText)
-    const price = /\$\s?\d+(?:\.\d{1,2})?/.exec(areaText)?.[0]?.replace(/\s/, '')
+    // Dollar prices first, then "12 SEK"-style currency-code prices.
+    const price =
+        /\$\s?\d+(?:\.\d{1,2})?/.exec(areaText)?.[0]?.replace(/\s/, '') ??
+        (() => { const m = /\b(\d+(?:\.\d{1,2})?)\s*(SEK|EUR|GBP|USD)\b/.exec(areaText); return m ? `${m[1]} ${m[2]}` : undefined })()
     if (formats.length > 0 || price) return { ...(formats.length ? { formats } : {}), ...(price ? { price } : {}) }
 
     // Fallback: download-format data embedded in page scripts.

@@ -41,6 +41,7 @@ export type MusicSourceOutcome =
  *
  * Implementations must never throw — all failures map to an
  * 'unavailable' outcome so one broken source cannot sink the whole search.
+ * Fallback sources run only when no primary source returns hits.
  */
 export interface IMusicSource {
     /** Stable identifier used in logs and tool output (e.g. 'bandcamp'). */

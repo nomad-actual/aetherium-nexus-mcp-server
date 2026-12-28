@@ -2,7 +2,6 @@ import { fetch as undiciFetch } from 'undici'
 
 import type { AetheriumConfig } from '../../../types.ts'
 import { getApiDispatcher, wrapBodyWithSizeLimit } from '../../webscraper/dispatcher.ts'
-import { assertFetchableUrl } from '../../webscraper/ssrf.ts'
 import logger from '../../logger.ts'
 import { dedupeBy, errorMessage, prettifySlug } from '../dom.ts'
 import type { IMusicSource, MusicHit, MusicSourceOutcome } from '../types.ts'
@@ -16,8 +15,8 @@ import { enrichBandcampHits, enrichBeatportHits } from '../enrich.ts'
  * This source asks SearXNG (the same backend as the web-search tool)
  * instead, then keeps only results that link to a purchasable release
  * or track page on a store. It names no engines and sends no categories:
- * the SearXNG
- * instance's own config chooses which engines answer, so a single engine
+ * the SearXNG instance's own config chooses which engines answer, so a
+ * single engine
  * being CAPTCHA-blocked or disabled does not sink the search.
  *
  * The SearXNG `title`/`content` fields are the hit data here (unlike
@@ -36,14 +35,15 @@ export const searxng: IMusicSource = {
 type SearXNGResult = {
     url?: unknown
     title?: unknown
-    content?: unknown
 }
 
 /** Fetch and JSON-parse a URL; throws on HTTP error, timeout, or bad JSON. */
 type SearXNGFetcher = (url: string, signal: AbortSignal) => Promise<unknown>
 
 async function defaultFetchJson(url: string, config: AetheriumConfig, signal: AbortSignal): Promise<unknown> {
-    assertFetchableUrl(url)
+    // No SSRF pre-check here: SEARCH_HOST is operator config and may be a
+    // localhost or LAN instance, which assertFetchableUrl would refuse.
+    // The plain API dispatcher is used for the same reason.
     const resp = await undiciFetch(url, {
         signal: AbortSignal.any([signal, AbortSignal.timeout(config.search.timeout)]),
         headers: { Accept: 'application/json' },
@@ -133,10 +133,9 @@ function isBeatportReleaseUrl(url: URL): boolean {
     return segments.length > 2 && /^[a-z]{2}(-[a-z]{2})?$/.test(segments[0]) && (segments[1] === 'release' || segments[1] === 'track')
 }
 
-/** True for Amazon digital-music product URLs (/dp/<ASIN>). */
+/** True for Amazon digital-music product URLs (/dp/<ASIN>) on any locale host. */
 function isAmazonProductUrl(url: URL): boolean {
-    const host = url.hostname.toLowerCase()
-    if (!(host === 'amazon.com' || host.endsWith('.amazon.com'))) return false
+    if (!/^(?:[^.]+\.)?amazon(?:\.[a-z]{2,})+$/i.test(url.hostname)) return false
     return /^\/dp\/[A-Z0-9]{10}(?:[/?#].*)?$/.test(url.pathname)
 }
 
@@ -189,6 +188,17 @@ export function mapSearXNGResults(results: SearXNGResult[], maxResults: number):
     ).slice(0, maxResults)
 }
 
+function classifyStore(url: string): 'bandcamp' | 'beatport' | 'other' {
+    try {
+        const host = new URL(url).hostname.toLowerCase()
+        if (host === 'bandcamp.com' || host.endsWith('.bandcamp.com')) return 'bandcamp'
+        if (host === 'www.beatport.com' || host.endsWith('.beatport.com')) return 'beatport'
+    } catch {
+        // Unparseable URLs were already filtered out by mapSearXNGResults.
+    }
+    return 'other'
+}
+
 /**
  * Confirm price/formats by opening each release page, grouped by store so
  * each store's own parser runs. Best-effort: a failed fetch leaves the hit
@@ -199,21 +209,20 @@ async function enrichSearXNGHits(
     config: AetheriumConfig,
     signal: AbortSignal,
 ): Promise<MusicHit[]> {
-    const bandcampHits = hits.filter((h) => h.url.includes('.bandcamp.com') || h.url.includes('bandcamp.com/'))
-    const beatportHits = hits.filter((h) => h.url.includes('beatport.com'))
-    const otherHits = hits.filter((h) => !bandcampHits.includes(h) && !beatportHits.includes(h))
+    const byStore = { bandcamp: [] as MusicHit[], beatport: [] as MusicHit[], other: [] as MusicHit[] }
+    for (const hit of hits) byStore[classifyStore(hit.url)].push(hit)
 
     const [bandcampEnriched, beatportEnriched] = await Promise.all([
-        bandcampHits.length > 0
-            ? enrichBandcampHits(bandcampHits, config, signal)
-            : Promise.resolve(bandcampHits),
-        beatportHits.length > 0
-            ? enrichBeatportHits(beatportHits, config, signal)
-            : Promise.resolve(beatportHits),
+        byStore.bandcamp.length > 0
+            ? enrichBandcampHits(byStore.bandcamp, config, signal)
+            : Promise.resolve(byStore.bandcamp),
+        byStore.beatport.length > 0
+            ? enrichBeatportHits(byStore.beatport, config, signal)
+            : Promise.resolve(byStore.beatport),
     ])
 
     const enrichedByUrl = new Map<string, MusicHit>()
-    for (const h of [...bandcampEnriched, ...beatportEnriched, ...otherHits]) {
+    for (const h of [...bandcampEnriched, ...beatportEnriched, ...byStore.other]) {
         enrichedByUrl.set(h.url, h)
     }
     return hits.map((h) => enrichedByUrl.get(h.url) ?? h)
