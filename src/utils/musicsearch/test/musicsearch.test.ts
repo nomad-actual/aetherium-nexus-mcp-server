@@ -230,6 +230,17 @@ test('formatMusicSearch: shows formats, lossless first, unconfirmed marked', (t)
 // SearXNG mapping
 // ---------------------------------------------------------------------------
 
+test('searxng: accepts Bandcamp artist /music pages as hits', (t) => {
+    const hits = mapSearXNGResults([
+        { url: 'https://babystrange.bandcamp.com/music', title: 'Pure Evil | Baby Strange', content: '' },
+        { url: 'https://babystrange.bandcamp.com/', title: 'Homepage', content: '' },
+    ], 10)
+    t.is(hits.length, 1)
+    t.is(hits[0].kind, 'music')
+    t.is(hits[0].artist, 'Babystrange')
+    t.is(hits[0].formats, undefined)
+})
+
 test('searxng: rejects Amazon lookalike hosts (amazon.evil.com)', (t) => {
     const hits = mapSearXNGResults([
         { url: 'https://amazon.evil.com/dp/ABCDEFGHIJ', title: 'Phish', content: '' },

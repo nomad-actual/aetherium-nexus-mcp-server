@@ -500,13 +500,15 @@ export async function searchSearXNG(
     return { source: 'searxng', status: 'found', hits: await enrichSearXNGHits(hits, config, signal) }
 }
 
-/** True for Bandcamp release/track URLs (artist subdomain or www mirror). */
+/** True for Bandcamp release/track URLs and artist /music pages (artist subdomain or www mirror). */
 function isBandcampReleaseUrl(url: URL): boolean {
     const host = url.hostname.toLowerCase()
     if (host !== 'bandcamp.com' && !host.endsWith('.bandcamp.com')) return false
     const slugOk = (s: string) => /^[a-z0-9][a-z0-9.-]*$/i.test(s)
     const segments = url.pathname.split('/').filter(Boolean)
     if (host !== 'bandcamp.com') {
+        // Artist discography page: the index often lists only this, not the track.
+        if (segments.length === 1 && segments[0] === 'music') return true
         return segments.length === 2 && (segments[0] === 'album' || segments[0] === 'track') && slugOk(segments[1])
     }
     return segments.length === 3 && slugOk(segments[0]) && (segments[1] === 'album' || segments[1] === 'track') && slugOk(segments[2])
@@ -548,7 +550,7 @@ function isAmazonProductUrl(url: URL): boolean {
 function kindFromPath(url: URL): string | undefined {
     const segments = url.pathname.split('/').filter(Boolean)
     for (const s of segments) {
-        if (s === 'album' || s === 'track' || s === 'release') return s
+        if (s === 'album' || s === 'track' || s === 'release' || s === 'music') return s
     }
     return undefined
 }
@@ -624,7 +626,12 @@ async function enrichSearXNGHits(
     signal: AbortSignal,
 ): Promise<MusicHit[]> {
     const byStore = { bandcamp: [] as MusicHit[], beatport: [] as MusicHit[], other: [] as MusicHit[] }
-    for (const hit of hits) byStore[classifyStore(hit.url)].push(hit)
+    for (const hit of hits) {
+        // Artist /music pages are discographies, not releases: no buy panel
+        // to confirm formats from, so leave them untouched.
+        if (hit.kind === 'music') byStore.other.push(hit)
+        else byStore[classifyStore(hit.url)].push(hit)
+    }
 
     const [bandcampEnriched, beatportEnriched] = await Promise.all([
         byStore.bandcamp.length > 0
