@@ -8,6 +8,7 @@ import { buildTimeTool } from '../tools/time.ts'
 import { buildWebSearchTool } from '../tools/websearch.ts'
 import { buildPackageTrackingTool } from '../tools/trackpackage.ts'
 import { buildWebScraperTool } from '../tools/website-scraper.ts'
+import { buildMusicSearchTool } from '../tools/musicsearch.ts'
 
 const toolsDef: ToolsDef[] = [
     buildCurrentWeatherTool(),
@@ -16,6 +17,7 @@ const toolsDef: ToolsDef[] = [
     buildWebSearchTool(),
     buildPackageTrackingTool(),
     buildWebScraperTool(),
+    buildMusicSearchTool(),
 ]
 
 

@@ -66,6 +66,9 @@ export function getConfig(): AetheriumConfig {
     const searchTimeout = parseInt(process.env.SEARCH_TIMEOUT || '', 10) || 5_000
     const maxResults = parseInt(process.env.SEARCH_MAX_RESULTS || '', 10) || 5
 
+    const musicMaxResults = Math.min(50, Math.max(1, parseInt(process.env.MUSIC_MAX_RESULTS || '', 10) || 10))
+    const musicTimeout = Math.max(1, parseInt(process.env.MUSIC_SEARCH_TIMEOUT || '', 10) || 15_000)
+
     // An unparseable CRW host would fail every scrape attempt; blank it
     // so the local fallback runs instead (same as unset).
     const crwHost = stripEnvComment(process.env.SCRAPER_CRW_HOST)
@@ -101,6 +104,10 @@ export function getConfig(): AetheriumConfig {
             timeout: searchTimeout,
             maxResults: maxResults,
         },
+        music: {
+            maxResults: musicMaxResults,
+            timeout: musicTimeout,
+        },
         scraper: {
             contentLimit: parseInt(process.env.SCRAPER_CONTENT_LIMIT || '', 10) || 100_000,
             timeout: parseInt(process.env.SCRAPER_REQUEST_TIMEOUT || '', 10) || 15_000,
@@ -109,7 +116,7 @@ export function getConfig(): AetheriumConfig {
             // A limit below 1 would deadlock: every scrape would wait forever.
             maxConcurrent: Math.max(1, parseInt(process.env.SCRAPER_MAX_CONCURRENT || '', 10) || 10),
             // Max response body size in bytes before aborting (prevents OOM).
-            maxBytes: parseInt(process.env.SCRAPER_MAX_BYTES || '', 10) || 50_000_000,
+            maxBytes: parseInt(process.env.SCRAPER_MAX_BYTES || '', 10) || 5_000_000,
             crw: {
                 host: validCrwHost,
                 apiKey: stripEnvComment(process.env.SCRAPER_CRW_API_KEY),

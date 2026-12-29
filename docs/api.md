@@ -2,7 +2,7 @@
 
 ## Overview
 
-**aetherium-nexus** exposes 6 MCP tools via Streamable HTTP transport on `POST /mcp`.
+**aetherium-nexus** exposes 7 MCP tools via Streamable HTTP transport on `POST /mcp`.
 
 | Detail | Value |
 |--------|-------|
@@ -21,7 +21,7 @@ All tool calls are made via a single HTTP endpoint. The server is stateless — 
 
 ### Request Format
 
-Send a JSON-RPC 2.0 message to `POST /mcp`. The `id` may be a string or integer (notifications omit it). Supported methods: `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call` (all 6 tools are invoked through `tools/call`). A single message or a JSON-RPC batch (array of messages) is accepted.
+Send a JSON-RPC 2.0 message to `POST /mcp`. The `id` may be a string or integer (notifications omit it). Supported methods: `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call` (all 7 tools are invoked through `tools/call`). A single message or a JSON-RPC batch (array of messages) is accepted.
 
 ```json
 {
@@ -344,6 +344,42 @@ Notifications (e.g. `notifications/initialized`) return **202 Accepted** with an
 
 ---
 
+### `music-search`
+
+**Description**: Searches for music via the SearXNG web index (Bandcamp, Beatport and Amazon Music hits are discovered there, since the stores' own search pages block datacenter IPs). Returns purchase links with confirmed download formats where available; lossless formats are preferred but lossy results still show. Accepts free text or a YouTube/Spotify URL, which is resolved to an artist/title query first.
+
+**Method**: `POST /mcp`
+
+**Input Parameters**:
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `query` | `string` | Yes | Artist, track or free-text query, or a YouTube/Spotify URL to resolve first |
+
+**Attributes**:
+- **ReadOnlyHint**: `true`
+- **OpenWorldHint**: `true`
+
+**Example usage**:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "music-search",
+    "arguments": {
+      "query": "Tritonal"
+    }
+  }
+}
+```
+
+**Response**: Returns `CallToolResult` with per-source hit lists (title, artist, price, kind, formats, URL) and a status line for sources that found nothing or were unavailable.
+
+---
+
 ## Configuration
 
 The server behavior is controlled by the `AetheriumConfig` loaded from environment variables:
@@ -368,6 +404,8 @@ The server behavior is controlled by the `AetheriumConfig` loaded from environme
 | `search.host` | SearXNG search engine URL |
 | `search.timeout` | Search request timeout (ms) |
 | `search.maxResults` | Max search results to scrape |
+| `music.maxResults` | Max hits per music-search source |
+| `music.timeout` | Per-source music-search budget (ms) |
 | `search.contentLimit` | Max content length per page |
 | `scraper.contentLimit` | Max length of scraped page content |
 | `scraper.timeout` | Per-page scrape budget (ms) |

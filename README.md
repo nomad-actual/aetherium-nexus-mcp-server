@@ -4,7 +4,7 @@ MCP server built on Node.js that exposes a set of tools to AI clients via Stream
 
 ## Features
 
-- **6 MCP tools** — weather, time, web search, package tracking, web scraping
+- **7 MCP tools** — weather, time, web search, package tracking, web scraping, music search
 - **Scraping chain** — CRW (Firecrawl-compatible) scraper as primary, local readability-based HTML scraping as fallback
 - **Streamable HTTP transport** — stateless JSON-RPC 2.0 on `POST /mcp`
 - **Native TypeScript** — runs `.ts` files directly via `node --experimental-strip-types` (no build step)
