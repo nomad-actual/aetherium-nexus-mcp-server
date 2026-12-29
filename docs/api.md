@@ -346,7 +346,7 @@ Notifications (e.g. `notifications/initialized`) return **202 Accepted** with an
 
 ### `music-search`
 
-**Description**: Searches for music via the SearXNG web index first (Bandcamp and Beatport hits are discovered there, since their own search pages block datacenter IPs), then Amazon Music directly. Returns purchase links with confirmed download formats where available; lossless formats are preferred but lossy results still show. Accepts free text or a YouTube/Spotify URL, which is resolved to an artist/title query first.
+**Description**: Searches for music via the SearXNG web index (Bandcamp, Beatport and Amazon Music hits are discovered there, since the stores' own search pages block datacenter IPs). Returns purchase links with confirmed download formats where available; lossless formats are preferred but lossy results still show. Accepts free text or a YouTube/Spotify URL, which is resolved to an artist/title query first.
 
 **Method**: `POST /mcp`
 

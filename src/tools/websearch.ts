@@ -8,7 +8,7 @@ import { doWebScrape } from '../utils/webscraper/webscraper.ts';
 
 async function searchForResults(queryArg: string, config: AetheriumConfig, abortSignal: AbortSignal): Promise<SearXNGSearchResult[]> {
     const data = await fetchSearXNGJson(queryArg, config, abortSignal)
-    return data.results ?? []
+    return data?.results ?? []
 }
 
 function filterSites(searchResults: SearXNGSearchResult[], config: AetheriumConfig) {

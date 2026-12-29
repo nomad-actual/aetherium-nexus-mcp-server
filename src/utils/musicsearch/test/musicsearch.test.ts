@@ -3,9 +3,8 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.d.ts'
 import { getConfig } from '../../config.ts'
 import type { AetheriumConfig } from '../../../types.ts'
 import { enrichBandcampHits, enrichBeatportHits, parseBandcampReleasePage, parseBeatportFormats } from '../../musicsearch.ts'
-import { amazonBlockReason, parseAmazonResults } from '../../musicsearch.ts'
 import { mapSearXNGResults, searchSearXNG } from '../../musicsearch.ts'
-import { getFallbackSources, getPrimarySources } from '../../musicsearch.ts'
+import { getPrimarySources } from '../../musicsearch.ts'
 import { extractFormats, hasLossless, sortLosslessFirst } from '../../musicsearch.ts'
 import { runMusicSearch, formatMusicSearch } from '../../../tools/musicsearch.ts'
 import type { IMusicSource, MusicSourceOutcome } from '../../musicsearch.ts'
@@ -51,139 +50,16 @@ function textOf(r: CallToolResult): string {
 // Amazon
 // ---------------------------------------------------------------------------
 
-test('amazon: real bot-detection page is detected', (t) => {
-    const reason = amazonBlockReason(200, '<title>Sorry! Something went wrong!</title>')
-    t.truthy(reason)
-    t.true(/bot-detection/i.test(reason!))
-})
-
-test('amazon: Akamai interstitial PoW challenge is detected (not a false empty)', (t) => {
-    const reason = amazonBlockReason(200, '<script>triggerInterstitialChallenge()</script>')
-    t.truthy(reason)
-    t.true(/interstitial/i.test(reason ?? ''))
-})
-
-test('amazon: captcha page is detected', (t) => {
-    const reason = amazonBlockReason(200, '<title>Captcha</title><p>contact api-services-support@amazon.com</p>')
-    t.truthy(reason)
-    t.true(/CAPTCHA/i.test(reason!))
-})
-
-test('amazon: 403/503 are detected', (t) => {
-    t.truthy(amazonBlockReason(403, '<html>ok</html>'))
-    t.truthy(amazonBlockReason(503, '<html>ok</html>'))
-    t.is(amazonBlockReason(200, '<html>ok</html>'), null)
-})
-
-test('amazon: parses items with price, dedupes and skips linkless widgets', (t) => {
-    const hits = parseAmazonResults(AMAZON_RESULTS_HTML, 'https://www.amazon.com', 10)
-
-    t.is(hits.length, 3)
-    t.is(hits[0].title, 'Random Access Memories')
-    t.is(hits[0].artist, 'Daft Punk')
-    t.is(hits[0].price, '$12.99')
-    // Tracking params (ref=...) are stripped; the /dp/<ASIN> path is canonical.
-    t.is(hits[0].url, 'https://www.amazon.com/dp/B000145704')
-    t.is(hits[1].title, 'Homework')
-    t.is(hits[1].artist, undefined)
-    t.is(hits[2].title, 'Get Lucky (Single)')
-    t.is(hits[2].price, '$1.29')
-    // /dp/<ASIN>/ref=...?dib=... path-format links normalize the same way
-    t.is(hits[2].url, 'https://www.amazon.com/dp/B000XYZ999')
-})
-
-test('amazon: respects maxResults', (t) => {
-    const hits = parseAmazonResults(AMAZON_RESULTS_HTML, 'https://www.amazon.com', 1)
-    t.is(hits.length, 1)
-})
-
-test('amazon: empty page yields no hits', (t) => {
-    t.is(parseAmazonResults('<html><body></body></html>', 'https://www.amazon.com', 10).length, 0)
-})
-
 // ---------------------------------------------------------------------------
 // Orchestration (stubbed sources, no network)
 // ---------------------------------------------------------------------------
-
-test('runMusicSearch: fallback not run when a primary finds results', async (t) => {
-    let fallbackCalled = false
-    const result = await runMusicSearch(
-        'daft punk',
-        testConfig(),
-        noSignal,
-        {
-            primary: [
-                stubSource('bandcamp', { source: 'bandcamp', status: 'found', hits: [{ title: 'X', url: 'u' }] }),
-                stubSource('amazon', { source: 'amazon', status: 'empty' }),
-            ],
-            fallback: [stubSource('discogs', () => {
-                fallbackCalled = true
-                return Promise.resolve({ source: 'discogs', status: 'empty' })
-            })],
-        },
-    )
-
-    t.false(fallbackCalled)
-    t.false(result.fallbackRan)
-    t.is(result.fallback.length, 0)
-    t.is(result.primary.length, 2)
-})
-
-test('runMusicSearch: fallback runs when all primaries are empty', async (t) => {
-    const result = await runMusicSearch(
-        'obscure release',
-        testConfig(),
-        noSignal,
-        {
-            primary: [
-                stubSource('bandcamp', { source: 'bandcamp', status: 'empty' }),
-                stubSource('amazon', { source: 'amazon', status: 'unavailable', reason: 'blocked' }),
-            ],
-            fallback: [
-                stubSource('discogs', {
-                    source: 'discogs',
-                    status: 'found',
-                    hits: [{ title: 'Obscure Release (Vinyl)', url: 'https://www.discogs.com/1' }],
-                }),
-            ],
-        },
-    )
-
-    t.true(result.fallbackRan)
-    t.is(result.fallback.length, 1)
-    if (result.fallback[0].status === 'found') {
-        t.is(result.fallback[0].hits[0].title, 'Obscure Release (Vinyl)')
-    } else {
-        t.fail('expected discogs to be found')
-    }
-})
-
-test('runMusicSearch: unavailable primaries still trigger the fallback pass', async (t) => {
-    let fallbackCalled = false
-    const result = await runMusicSearch(
-        'x',
-        testConfig(),
-        noSignal,
-        {
-            primary: [stubSource('amazon', { source: 'amazon', status: 'unavailable', reason: 'blocked' })],
-            fallback: [stubSource('discogs', () => {
-                fallbackCalled = true
-                return Promise.resolve({ source: 'discogs', status: 'empty' })
-            })],
-        },
-    )
-
-    t.true(fallbackCalled)
-    t.true(result.fallbackRan)
-})
 
 test('runMusicSearch: throwing source becomes unavailable, others still run', async (t) => {
     const result = await runMusicSearch(
         'x',
         testConfig(),
         noSignal,
-        {
-            primary: [
+        [
                 {
                     id: 'broken',
                     name: 'Broken',
@@ -192,15 +68,13 @@ test('runMusicSearch: throwing source becomes unavailable, others still run', as
                     },
                 },
                 stubSource('bandcamp', { source: 'bandcamp', status: 'empty' }),
-            ],
-            fallback: [],
-        },
+        ],
     )
 
-    const broken = result.primary.find((o) => o.source === 'broken')
+    const broken = result.find((o) => o.source === 'broken')
     t.truthy(broken)
     if (broken && broken.status !== 'unavailable') t.fail('expected unavailable')
-    t.is(result.primary.length, 2)
+    t.is(result.length, 2)
 })
 
 test('runMusicSearch: hanging source is aborted by the per-source timeout', async (t) => {
@@ -208,19 +82,16 @@ test('runMusicSearch: hanging source is aborted by the per-source timeout', asyn
         'x',
         testConfig({ music: { timeout: 200 } }),
         noSignal,
-        {
-            primary: [
+        [
                 {
                     id: 'slow',
                     name: 'Slow',
                     search: async () => new Promise<MusicSourceOutcome>(() => { /* never settles */ }),
                 },
-            ],
-            fallback: [],
-        },
+        ],
     )
 
-    const slow = result.primary[0]
+    const slow = result[0]
     t.is(slow.source, 'slow')
     t.is(slow.status, 'unavailable')
 })
@@ -232,15 +103,11 @@ test('runMusicSearch: hanging source is aborted by the per-source timeout', asyn
 test('formatMusicSearch: mixed found/empty/unavailable output', (t) => {
     const out = formatMusicSearch(
         'daft punk',
-        {
-            primary: [
-                { source: 'bandcamp', status: 'found', hits: [{ title: 'RAM', artist: 'Daft Punk', url: 'https://x' }] },
-                { source: 'amazon', status: 'unavailable', reason: 'bot-detection' },
-                { source: 'beatport', status: 'empty' },
-            ],
-            fallback: [],
-            fallbackRan: false,
-        },
+        [
+            { source: 'bandcamp', status: 'found', hits: [{ title: 'RAM', artist: 'Daft Punk', url: 'https://x' }] },
+            { source: 'amazon', status: 'unavailable', reason: 'bot-detection' },
+            { source: 'beatport', status: 'empty' },
+        ],
         new Map([['bandcamp', 'Bandcamp'], ['amazon', 'Amazon Music'], ['beatport', 'Beatport']]),
     )
 
@@ -254,43 +121,20 @@ test('formatMusicSearch: mixed found/empty/unavailable output', (t) => {
     t.true(text.includes('Beatport: no results'))
 })
 
-test('formatMusicSearch: nothing found mentions fallbacks are unconfigured', (t) => {
+test('formatMusicSearch: nothing found lists source status', (t) => {
     const out = formatMusicSearch(
         'nobody',
-        {
-            primary: [
-                { source: 'bandcamp', status: 'empty' },
-                { source: 'amazon', status: 'empty' },
-            ],
-            fallback: [],
-            fallbackRan: false,
-        },
+        [
+            { source: 'bandcamp', status: 'empty' },
+            { source: 'amazon', status: 'empty' },
+        ],
         new Map([['bandcamp', 'Bandcamp'], ['amazon', 'Amazon Music']]),
     )
 
     const text = textOf(out)
     t.false(out.isError ?? false)
     t.true(text.includes('No results found on any source'))
-    t.true(text.includes('No fallback sources are configured yet'))
-})
-
-test('formatMusicSearch: fallback ran and found something', (t) => {
-    const out = formatMusicSearch(
-        'nobody',
-        {
-            primary: [{ source: 'bandcamp', status: 'empty' }],
-            fallback: [
-                { source: 'discogs', status: 'found', hits: [{ title: 'Rare', url: 'https://d/1' }] },
-            ],
-            fallbackRan: true,
-        },
-        new Map([['bandcamp', 'Bandcamp'], ['discogs', 'Discogs']]),
-    )
-
-    const text = textOf(out)
-    t.false(out.isError ?? false)
-    t.true(text.includes('Found 1 result(s) on 1 of 2 source(s): Discogs'))
-    t.true(text.includes('## Discogs (1)'))
+    t.true(text.includes('Bandcamp: no results'))
 })
 
 // ---------------------------------------------------------------------------
@@ -362,28 +206,18 @@ test('beatport: enrichment attaches confirmed formats', async (t) => {
     t.deepEqual(hits[0].formats, ['WAV', 'AIFF', 'MP3'])
 })
 
-test('amazon: digital-music hits are MP3 only', (t) => {
-    const hits = parseAmazonResults(AMAZON_RESULTS_HTML, 'https://www.amazon.com', 10)
-    t.true(hits.length > 0)
-    t.true(hits.every((h) => h.formats?.join(',') === 'MP3'))
-})
-
 test('formatMusicSearch: shows formats, lossless first, unconfirmed marked', (t) => {
     const out = formatMusicSearch(
         'x',
-        {
-            primary: [
-                {
-                    source: 'bandcamp', status: 'found', hits: [
-                        { title: 'Lossy', url: 'https://b/1', formats: ['MP3'] },
-                        { title: 'Lossless', url: 'https://b/2', formats: ['FLAC', 'MP3'] },
-                        { title: 'Unknown', url: 'https://b/3' },
-                    ],
-                },
-            ],
-            fallback: [],
-            fallbackRan: false,
-        },
+        [
+            {
+                source: 'bandcamp', status: 'found', hits: [
+                    { title: 'Lossy', url: 'https://b/1', formats: ['MP3'] },
+                    { title: 'Lossless', url: 'https://b/2', formats: ['FLAC', 'MP3'] },
+                    { title: 'Unknown', url: 'https://b/3' },
+                ],
+            },
+        ],
         new Map([['bandcamp', 'Bandcamp']]),
     )
     const text = textOf(out)
@@ -393,8 +227,18 @@ test('formatMusicSearch: shows formats, lossless first, unconfirmed marked', (t)
 })
 
 // ---------------------------------------------------------------------------
-// SearXNG fallback
+// SearXNG mapping
 // ---------------------------------------------------------------------------
+
+test('searxng: rejects Amazon lookalike hosts (amazon.evil.com)', (t) => {
+    const hits = mapSearXNGResults([
+        { url: 'https://amazon.evil.com/dp/ABCDEFGHIJ', title: 'Phish', content: '' },
+        { url: 'https://amazon.shop.com/dp/ABCDEFGHIJ', title: 'Phish 2', content: '' },
+        { url: 'https://www.amazon.co.uk/dp/ABCDEFGHIJ', title: 'Real', content: '' },
+    ], 10)
+    t.is(hits.length, 1)
+    t.is(hits[0].title, 'Real')
+})
 
 const searxngFixtureResults = [
     { url: 'https://dramab.bandcamp.com/track/shaolin-style-prod-flipmode', title: 'Shaolin Style (Prod. FlipMode) | Drama B', content: '' },
@@ -422,9 +266,8 @@ test('searxng: maps only store release/track/product URLs, dedupes, derives kind
     t.deepEqual(hits[3].formats, ['MP3'])
 })
 
-test('registry: SearXNG is the first primary source, no fallbacks configured', (t) => {
-    t.deepEqual(getPrimarySources().map((s) => s.id), ['searxng', 'amazon'])
-    t.deepEqual(getFallbackSources(), [])
+test('registry: SearXNG is the only primary source (Amazon via SearXNG)', (t) => {
+    t.deepEqual(getPrimarySources().map((s) => s.id), ['searxng'])
 })
 
 test('searxng: accepts Amazon locale hosts', (t) => {
@@ -474,14 +317,10 @@ test('searxng: search passes the query through to the shared SearXNG fetch', asy
 test('formatMusicSearch: all sources unavailable is an error', (t) => {
     const out = formatMusicSearch(
         'x',
-        {
-            primary: [
-                { source: 'bandcamp', status: 'unavailable', reason: 'challenge' },
-                { source: 'amazon', status: 'unavailable', reason: 'blocked' },
-            ],
-            fallback: [],
-            fallbackRan: false,
-        },
+        [
+            { source: 'bandcamp', status: 'unavailable', reason: 'challenge' },
+            { source: 'amazon', status: 'unavailable', reason: 'blocked' },
+        ],
         new Map([['bandcamp', 'Bandcamp'], ['amazon', 'Amazon Music']]),
     )
 
@@ -518,7 +357,8 @@ function crwConfig(
 // looksBlocked
 // ---------------------------------------------------------------------------
 
-test('looksBlocked: 403/503 are blocked regardless of body', (t) => {
+test('looksBlocked: 403/503 and redirects are blocked regardless of body', (t) => {
+    t.true(looksBlocked(302, '<html>anything</html>'))
     t.true(looksBlocked(403, '<html>anything</html>'))
     t.true(looksBlocked(503, '<html>anything</html>'))
     t.false(looksBlocked(200, '<html>anything</html>'))

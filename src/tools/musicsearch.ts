@@ -5,16 +5,11 @@ import type { AetheriumConfig, ToolsDef } from '../types.ts'
 import { getConfig } from '../utils/config.ts'
 import { abort } from '../utils/promises.ts'
 import logger from '../utils/logger.ts'
-import { getFallbackSources, getPrimarySources } from '../utils/musicsearch.ts'
+import { getPrimarySources } from '../utils/musicsearch.ts'
 import { sortLosslessFirst } from '../utils/musicsearch.ts'
 import { resolveMediaQuery } from '../utils/musicsearch.ts'
 import { errorMessage } from '../utils/musicsearch.ts'
 import type { IMusicSource, MusicSourceOutcome } from '../utils/musicsearch.ts'
-
-type SourceSet = {
-    primary: IMusicSource[]
-    fallback: IMusicSource[]
-}
 
 type FoundOutcome = Extract<MusicSourceOutcome, { status: 'found' }>
 
@@ -79,31 +74,17 @@ async function runSources(
 }
 
 /**
- * Full search: all primary sources in parallel; if not one of them finds
- * anything, the fallback sources are consulted.
+ * Full search: all sources in parallel.
  *
- * `sources` is injectable for tests; it defaults to the configured
- * registries.
+ * `sources` is injectable for tests; it defaults to the configured registry.
  */
 export async function runMusicSearch(
     query: string,
     config: AetheriumConfig,
     signal: AbortSignal,
-    sources: SourceSet = { primary: getPrimarySources(), fallback: getFallbackSources() },
-): Promise<{ primary: MusicSourceOutcome[]; fallback: MusicSourceOutcome[]; fallbackRan: boolean }> {
-    const primary = await runSources(sources.primary, query, config, signal)
-
-    const anyFound = primary.some((o) => o.status === 'found' && o.hits.length > 0)
-
-    if (anyFound || sources.fallback.length === 0) {
-        return { primary, fallback: [], fallbackRan: false }
-    }
-
-    // Nothing found on the primary stores: try the fallback sources
-    // (other sites / other means of acquisition).
-    logger.info({ query }, '[MusicSearch] No primary results, running fallback sources')
-    const fallback = await runSources(sources.fallback, query, config, signal)
-    return { primary, fallback, fallbackRan: true }
+    sources: IMusicSource[] = getPrimarySources(),
+): Promise<MusicSourceOutcome[]> {
+    return runSources(sources, query, config, signal)
 }
 
 /** Render the per-source status lines, e.g. `- Amazon Music: unavailable (reason)`. */
@@ -141,10 +122,10 @@ function formatHits(o: FoundOutcome, nameById: Map<string, string>): string {
  */
 export function formatMusicSearch(
     query: string,
-    result: { primary: MusicSourceOutcome[]; fallback: MusicSourceOutcome[]; fallbackRan: boolean },
+    outcomes: MusicSourceOutcome[],
     nameById: Map<string, string>,
 ): CallToolResult {
-    const allOutcomes = [...result.primary, ...result.fallback]
+    const allOutcomes = outcomes
     const found = allOutcomes.filter(isFound)
     const totalHits = found.reduce((n, o) => n + o.hits.length, 0)
 
@@ -171,15 +152,6 @@ export function formatMusicSearch(
         parts.push('')
         parts.push('Source status:')
         for (const o of allOutcomes) parts.push(formatOutcomeLine(o, nameById))
-        parts.push('')
-        if (result.fallbackRan) {
-            parts.push('Fallback sources were consulted and also found nothing.')
-        } else if (result.fallback.length === 0) {
-            parts.push(
-                'No fallback sources are configured yet. Add more stores in ' +
-                'src/utils/musicsearch.ts (getFallbackSources) to widen the search.',
-            )
-        }
     }
 
     // Operational failure: nothing was even checkable.
@@ -216,12 +188,12 @@ export async function musicSearch(
     const duration = ((Date.now() - start) / 1000).toFixed(2)
 
     const nameById = new Map<string, string>()
-    for (const s of [...getPrimarySources(), ...getFallbackSources()]) {
+    for (const s of getPrimarySources()) {
         nameById.set(s.id, s.name)
     }
 
     logger.info(
-        { query, duration, sources: result.primary.length + result.fallback.length },
+        { query, duration, sources: result.length },
         '[MusicSearch] Complete',
     )
 
@@ -241,12 +213,10 @@ export function buildMusicSearchTool(): ToolsDef {
         config: {
             title: 'Music Search',
             description:
-                'Searches music via the SearXNG web index first (Bandcamp and Beatport hits are discovered there, ' +
-                'since their own search pages block datacenter IPs), then Amazon Music directly, and returns purchase ' +
-                'links with confirmed download formats where available. Lossless formats are ' +
-                'preferred but lossy results still show. Accepts free text or a YouTube/Spotify URL, which is resolved to ' +
-                'an artist/title query first. If the primary stores find nothing, configured fallback sources are consulted ' +
-                'as a second pass.',
+                'Searches music via the SearXNG web index (Bandcamp, Beatport and Amazon Music hits are discovered ' +
+                'there, since the stores own search pages block datacenter IPs), and returns purchase links with ' +
+                'confirmed download formats where available. Lossless formats are preferred but lossy results still ' +
+                'show. Accepts free text or a YouTube/Spotify URL, which is resolved to an artist/title query first.',
             inputSchema: {
                 query: z
                     .string()

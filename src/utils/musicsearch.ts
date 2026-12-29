@@ -3,6 +3,7 @@ import { JSDOM } from 'jsdom'
 
 import type { AetheriumConfig } from '../types.ts'
 import { getScrapeDispatcher } from './webscraper/dispatcher.ts'
+import { withScrapeSlot } from './webscraper/scrapeSlots.ts'
 import { assertFetchableUrl, getSsrfRefusalReason } from './webscraper/ssrf.ts'
 import { crwConfigured, crwScrape } from './webscraper/crwClient.ts'
 import { fetchSearXNGJson, type SearXNGResponse, type SearXNGSearchResult } from './search.ts'
@@ -44,13 +45,11 @@ export type MusicSourceOutcome =
     | { source: string; status: 'unavailable'; reason: string }
 
 /**
- * A place the tool can search for music. Primary sources run in parallel
- * on every call; fallback sources are consulted only when no primary
- * source returns hits (see getFallbackSources in index.ts).
+ * A place the tool can search for music. Sources run in parallel on
+ * every call.
  *
  * Implementations must never throw — all failures map to an
  * 'unavailable' outcome so one broken source cannot sink the whole search.
- * Fallback sources run only when no primary source returns hits.
  */
 export interface IMusicSource {
     /** Stable identifier used in logs and tool output (e.g. 'bandcamp'). */
@@ -173,7 +172,7 @@ export async function fetchHtml(url: string, signal: AbortSignal): Promise<Fetch
 
     const resp = await undiciFetch(u.toString(), {
         signal,
-        redirect: 'follow',
+        redirect: 'manual',
         headers: BROWSER_HEADERS,
         dispatcher: getScrapeDispatcher(u.toString()),
     })
@@ -219,6 +218,9 @@ const BLOCK_MARKERS: RegExp[] = [
 
 /** True when a response looks like a bot-detection page or block status. */
 export function looksBlocked(status: number, html: string): boolean {
+    // 3xx: the exact-URL dispatcher never follows redirects, so a redirect
+    // target is unreachable directly; escalate to CRW, which follows them.
+    if (status >= 300 && status < 400) return true
     if (status === 403 || status === 503) return true
     return BLOCK_MARKERS.some((re) => re.test(html))
 }
@@ -316,7 +318,7 @@ const defaultReleasePageFetcher =
     (store: string) =>
     (config: AetheriumConfig): ReleasePageFetcher =>
     async (url, signal) => {
-        const fetched = await fetchSearchPage(url, config, signal)
+        const fetched = await withScrapeSlot(() => fetchSearchPage(url, config, signal))
         if (fetched.status >= 400) throw new Error(`${store} returned HTTP ${fetched.status}`)
         return fetched.html
     }
@@ -453,152 +455,6 @@ function formatsFromJson(value: unknown, depth = 0): string[] | undefined {
 }
 
 
-const DEFAULT_AMAZON_HOST = 'https://www.amazon.com'
-// Amazon's digital-music department: albums, singles and tracks for purchase.
-const DEPARTMENT = 'digital-music'
-
-/**
- * Amazon search results are server-rendered: each item is a
- * div[data-asin] containing a /dp/<ASIN> product link, an h2 title and a
- * span.a-price price. Amazon's bot detection is aggressive — from
- * datacenter IPs it usually answers with a "Sorry! Something went wrong!"
- * page or a CAPTCHA. We detect both and report 'unavailable' with an
- * actionable reason instead of a false "no results".
- */
-export const amazon: IMusicSource = {
-    id: 'amazon',
-    name: 'Amazon Music',
-    async search(query: string, config: AetheriumConfig, signal: AbortSignal): Promise<MusicSourceOutcome> {
-        const host = DEFAULT_AMAZON_HOST
-        const url = new URL(`${host}/s`)
-        url.searchParams.set('k', query)
-        url.searchParams.set('i', DEPARTMENT)
-
-        let status: number
-        let html: string
-        let crwError: string | undefined
-        try {
-            const fetched = await fetchSearchPage(url.toString(), config, signal)
-            status = fetched.status
-            html = fetched.html
-            crwError = fetched.crwError
-        } catch (err) {
-            const refusal = getSsrfRefusalReason(err)
-            const reason = refusal ?? errorMessage(err)
-            logger.warn({ query, reason }, '[Amazon] Search failed')
-            return { source: this.id, status: 'unavailable', reason }
-        }
-
-        const blockReason = amazonBlockReason(status, html)
-        if (blockReason) {
-            return { source: this.id, status: 'unavailable', reason: blockReason + crwNote(crwError) }
-        }
-
-        const hits = parseAmazonResults(html, host, config.music.maxResults)
-        if (hits.length === 0) {
-            return { source: this.id, status: 'empty' }
-        }
-        return { source: this.id, status: 'found', hits }
-    },
-}
-
-/**
- * Reduce an Amazon product link to its canonical form, https://host/dp/<ASIN>.
- * ASINs are exactly 10 characters of A-Z0-9; anything after them (ref path
- * segments, tracking queries, anchors) is dropped. Non-ASIN paths are
- * returned unchanged.
- */
-function canonicalAmazonUrl(u: URL): string {
-    const m = /^\/dp\/([A-Z0-9]{10})(?:[/?#].*)?$/.exec(u.pathname)
-    return m ? `${u.origin}/dp/${m[1]}` : u.origin + u.pathname
-}
-
-/**
- * Amazon renders the artist as a "by <Artist>" line under the title. The
- * wrapper classes vary by layout, so match on the text instead.
- */
-function amazonArtist(item: Element): string | undefined {
-    for (const el of item.querySelectorAll('div, span')) {
-        const m = /^by\s+(.+)$/i.exec(cleanText(el.textContent) || '')
-        if (m && (m[1] || '').length <= 120) return m[1].trim()
-    }
-    return undefined
-}
-
-/**
- * Returns a human-readable reason when Amazon answered with a
- * bot-detection / error page instead of results, else null.
- */
-export function amazonBlockReason(status: number, html: string): string | null {
-    if (/Sorry! Something went wrong/i.test(html) || /<title>\s*Sorry/i.test(html)) {
-        return 'Amazon returned a bot-detection error page ("Sorry! Something went wrong!"). ' +
-            'Typical for datacenter IPs — try from a residential connection.'
-    }
-    // Akamai interstitial challenge: a ~2KB shell page with a meta-refresh to
-    // a ?bm-verify= URL and a proof-of-work script. No standard bot markers,
-    // so without this check it would be misreported as an empty result set.
-    if (/bm-verify/i.test(html) || /triggerInterstitialChallenge/i.test(html)) {
-        return 'Amazon served an Akamai interstitial bot challenge (JavaScript proof-of-work page). ' +
-            'Typical for datacenter IPs — try from a residential connection or configure SCRAPER_CRW_HOST ' +
-            'so a real browser can complete the challenge.'
-    }
-    if (/captcha/i.test(html) && /api-services-support@amazon\.com/i.test(html)) {
-        return 'Amazon served a CAPTCHA challenge.'
-    }
-    if (status === 403 || status === 503) {
-        return `Amazon returned HTTP ${status} (likely bot detection).`
-    }
-    return null
-}
-
-export function parseAmazonResults(html: string, hostBase: string, maxResults: number): MusicHit[] {
-    const doc = parseDocument(html)
-    const items = Array.from(doc.querySelectorAll('[data-asin]'))
-
-    const candidates: MusicHit[] = []
-    for (const item of items) {
-        const asin = item.getAttribute('data-asin')
-        if (!asin) continue
-
-        const link = item.querySelector('a.a-link-normal[href*="/dp/"]')
-        const rawHref = link?.getAttribute('href')
-        if (!rawHref) continue
-
-        let url: URL
-        try {
-            url = new URL(rawHref, hostBase)
-        } catch {
-            continue
-        }
-
-        const title =
-            cleanText(item.querySelector('h2')?.textContent) ||
-            cleanText(item.querySelector('img[alt]')?.getAttribute('alt')) ||
-            cleanText(item.querySelector('a[aria-label]')?.getAttribute('aria-label'))
-        if (!title) continue
-
-        const price = cleanText(item.querySelector('span.a-price span.a-offscreen')?.textContent)
-        const artist = amazonArtist(item)
-
-        candidates.push({
-            title,
-            // Canonical product URL: Amazon's links carry tracking junk in
-            // several shapes (/dp/<ASIN>?ref=..., /dp/<ASIN>/ref=...?dib=...),
-            // but the product is identified by the ASIN alone.
-            url: canonicalAmazonUrl(url),
-            // The digital-music department sells MP3 downloads only — a
-            // store-level fact, so no release-page fetch is needed.
-            formats: ['MP3'],
-            ...(artist ? { artist } : {}),
-            ...(price ? { price } : {}),
-        })
-    }
-
-    // URLs are already canonical (query stripped), so dedupe on the URL itself.
-    return dedupeBy(candidates, (h) => h.url).slice(0, maxResults)
-}
-
-
 // SearXNG primary source. Asks SearXNG (no engines/categories named;
 // the instance config chooses) and keeps only store release/track URLs.
 // Hits are enriched against the release page for price and formats.
@@ -667,8 +523,25 @@ function isBeatportReleaseUrl(url: URL): boolean {
 }
 
 /** True for Amazon digital-music product URLs (/dp/<ASIN>) on any locale host. */
+/** Reduce an Amazon product link to its canonical form, https://host/dp/<ASIN>.
+ * ASINs are exactly 10 characters of A-Z0-9; anything after them (ref path
+ * segments, tracking queries, anchors) is dropped. Non-ASIN paths are
+ * returned unchanged. */
+function canonicalAmazonUrl(u: URL): string {
+    const m = /^\/dp\/([A-Z0-9]{10})(?:[/?#].*)?$/.exec(u.pathname)
+    return m ? `${u.origin}/dp/${m[1]}` : u.origin + u.pathname
+}
+
+const AMAZON_SUFFIXES = new Set([
+    'com', 'co.uk', 'de', 'fr', 'it', 'es', 'nl', 'pl', 'se', 'be', 'ie',
+    'ca', 'in', 'jp', 'co.jp', 'com.au', 'com.br', 'com.mx', 'com.tr',
+    'ae', 'sa', 'eg', 'sg', 'com.sg',
+])
+
 function isAmazonProductUrl(url: URL): boolean {
-    if (!/^(?:[^.]+\.)?amazon(?:\.[a-z]{2,})+$/i.test(url.hostname)) return false
+    const host = url.hostname.toLowerCase()
+    const m = /^(?:[^.]+\.)*amazon\.(.+)$/.exec(host)
+    if (!m || !AMAZON_SUFFIXES.has(m[1])) return false
     return /^\/dp\/[A-Z0-9]{10}(?:[/?#].*)?$/.test(url.pathname)
 }
 
@@ -707,7 +580,7 @@ export function mapSearXNGResults(results: SearXNGSearchResult[], maxResults: nu
         // ref segments do not defeat dedupe.
         const hit: MusicHit = {
             title,
-            url: isAmazon ? `${url.origin}${url.pathname.split('/').slice(0, 3).join('/')}` : url.toString(),
+            url: isAmazon ? canonicalAmazonUrl(url) : url.toString(),
         }
         const kind = kindFromPath(url)
         if (kind) hit.kind = kind
@@ -889,8 +762,15 @@ export async function resolveMediaQuery(
 
     const fetchJson = fetchers.fetchJson ?? defaultFetchJson
     const fetchPage = fetchers.fetchPage ?? defaultFetchPage
-    const timeoutSignal = AbortSignal.any([signal, AbortSignal.timeout(config.music.timeout)])
+    // Ref'd timer (not AbortSignal.timeout, whose timer is unref'd and
+    // may never fire when nothing else keeps the loop alive).
+    const controller = new AbortController()
+    const timer = setTimeout(
+        () => controller.abort(new Error(`media URL resolution timed out after ${config.music.timeout}ms`)),
+        config.music.timeout,
+    )
     try {
+        const timeoutSignal = AbortSignal.any([signal, controller.signal])
         const resolved =
             detected.kind === 'youtube'
                 ? await resolveYouTube(detected.url, timeoutSignal, fetchJson)
@@ -898,20 +778,15 @@ export async function resolveMediaQuery(
         if (resolved) return resolved
     } catch (err) {
         logger.warn({ query, reason: errorMessage(err) }, '[MusicSearch] Media URL resolution failed, searching as free text')
+    } finally {
+        clearTimeout(timer)
     }
     return query
 }
 
 
-// Primary sources, run in parallel; order is display weight. SearXNG
-// first (the stores' own /search pages block datacenter IPs), then
-// Amazon's direct search. Bandcamp/Beatport hits come via SearXNG.
+// SearXNG discovers Bandcamp, Beatport and Amazon hits; the stores'
+// own /search pages block datacenter IPs, so there is no direct source.
 export function getPrimarySources(): IMusicSource[] {
-    return [searxng, amazon]
-}
-
-// Fallback sources: run only when no primary returns hits. None yet;
-// add an IMusicSource here (it must never throw).
-export function getFallbackSources(): IMusicSource[] {
-    return []
+    return [searxng]
 }

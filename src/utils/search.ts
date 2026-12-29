@@ -50,11 +50,23 @@ export async function fetchSearXNGJson(
     const url = new URL(`${base}/search`)
     url.searchParams.set('q', query)
     url.searchParams.set('format', 'json')
-    const resp = await undiciFetch(url.toString(), {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(config.search.timeout)]),
+    // Ref'd timer (not AbortSignal.timeout, whose timer is unref'd and
+    // may never fire when nothing else keeps the loop alive).
+    const controller = new AbortController()
+    const timer = setTimeout(
+        () => controller.abort(new Error(`SearXNG search timed out after ${config.search.timeout}ms`)),
+        config.search.timeout,
+    )
+    let resp: Awaited<ReturnType<typeof undiciFetch>>
+    try {
+        resp = await undiciFetch(url.toString(), {
+            signal: AbortSignal.any([signal, controller.signal]),
         headers: { Accept: 'application/json' },
-        dispatcher: getApiDispatcher(),
-    })
+            dispatcher: getApiDispatcher(),
+        })
+    } finally {
+        clearTimeout(timer)
+    }
     if (!resp.ok) throw new Error(`SearXNG search failed with status ${resp.status}`)
     const sizeController = new AbortController()
     const limitedBody = wrapBodyWithSizeLimit(
@@ -69,5 +81,9 @@ export async function fetchSearXNGJson(
         if (done) break
         if (value) chunks.push(value)
     }
-    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as SearXNGResponse
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    if (parsed === null || typeof parsed !== 'object') {
+        throw new Error('SearXNG returned a non-object response')
+    }
+    return parsed as SearXNGResponse
 }
